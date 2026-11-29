@@ -8,6 +8,54 @@
     <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
 </head>
 <body>
-    <main><h1>Inventario de farmacias</h1></main>
+
+<div id="panel-mensajes" class="mensaje"></div>
+
+<!-- Bloque 1: Primer contrato (M1) -->
+<section id="sec-catalogo">
+    <h2>Catálogo de Medicamentos</h2>
+    <form id="form-med-alta">
+        <input id="input-med-id" type="text" placeholder="ID (ej. M1)" required>
+        <input id="input-med-nombre" type="text" placeholder="Denominación" required>
+        <button type="submit">Registrar Medicamento</button>
+    </form>
+    <form id="form-med-buscar">
+        <input id="input-med-buscar-id" type="text" placeholder="Buscar ID (ej. M1)" required>
+        <button type="submit">Buscar</button>
+    </form>
+    <div id="resultado-med"></div>
+</section>
+
+<!-- Bloque 2: Solicitudes FIFO  -->
+<section id="sec-solicitudes">
+    <h2>Solicitudes (FIFO)</h2>
+    <form id="form-solicitud-encolar">
+        <input id="input-sol-id" type="text" placeholder="ID Solicitud (ej. S1)" required>
+        <input id="input-sol-sede" type="text" placeholder="Sede (ej. A)" required>
+        <input id="input-sol-med" type="text" placeholder="Medicamento (ej. M1)" required>
+        <input id="input-sol-cant" type="number" min="1" placeholder="Cantidad" required>
+        <button type="submit">Encolar Solicitud</button>
+    </form>
+    <button id="btn-solicitud-atender" type="button">Atender Siguiente (FIFO)</button>
+    <div id="resultado-solicitud"></div>
+</section>
+
+<!-- Bloque 3: Red de Sedes -->
+<section id="sec-red">
+    <h2>Red de Sedes</h2>
+    <div>
+        <input id="input-red-origen" type="text" placeholder="Sede origen (ej. A)">
+        <button id="btn-red-bfs" type="button">Recorrido BFS</button>
+        <button id="btn-red-dfs" type="button">Recorrido DFS</button>
+        <div id="resultado-red-recorrido"></div>
+    </div>
+    <form id="form-red-bloquear">
+        <input id="input-red-bloq-a" type="text" placeholder="Sede A (ej. B)" required>
+        <input id="input-red-bloq-b" type="text" placeholder="Sede B (ej. C)" required>
+        <button type="submit">Bloquear Enlace</button>
+    </form>
+    <button id="btn-red-aisladas" type="button">Listar Sedes Aisladas</button>
+    <div id="resultado-red-aisladas"></div>
+</section>
 </body>
 </html>
