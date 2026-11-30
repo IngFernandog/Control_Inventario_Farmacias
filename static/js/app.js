@@ -193,9 +193,83 @@ function initRedSedes() {
 }
 
 
+// LOTES (Harold): GET /api/lotes -> {lotes: [...]}, ya en orden AVL.
+function initLotes() {
+    const form = document.getElementById("form-lote-alta");
+    const boton = document.getElementById("btn-lotes-listar");
+    const tabla = document.getElementById("tabla-lotes");
+    const estado = document.getElementById("estado-lotes");
+    if (!form || !boton || !tabla || !estado) return;
+
+    async function listar() {
+        boton.disabled = true;
+        estado.textContent = "Consultando lotes…";
+        try {
+            const res = await apiFetch("/api/lotes");
+            if (!res.ok) {
+                estado.textContent = "No se pudo actualizar el listado. Intenta nuevamente.";
+                return;
+            }
+            if (!res.datos || !Array.isArray(res.datos.lotes)) {
+                mostrarEstado("La respuesta del listado de lotes no es válida.", "error");
+                estado.textContent = "No se pudo actualizar el listado.";
+                return;
+            }
+            tabla.replaceChildren();
+            for (const lote of res.datos.lotes) {
+                const fila = document.createElement("tr");
+                for (const valor of [lote.id_lote, lote.id_medicamento, lote.sede,
+                        lote.vencimiento, lote.cantidad, lote.activo ? "Activo" : "Inactivo"]) {
+                    const celda = document.createElement("td");
+                    celda.textContent = String(valor);
+                    fila.appendChild(celda);
+                }
+                tabla.appendChild(fila);
+            }
+            estado.textContent = res.datos.lotes.length
+                ? `${res.datos.lotes.length} lotes, ordenados mediante AVL.`
+                : "No hay lotes registrados.";
+        } finally {
+            boton.disabled = false;
+        }
+    }
+
+    boton.addEventListener("click", listar);
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!form.reportValidity()) return;
+        const campos = new FormData(form);
+        const cantidad = Number(campos.get("cantidad"));
+        if (!Number.isSafeInteger(cantidad) || cantidad < 0) {
+            mostrarEstado("La cantidad debe ser un entero no negativo.", "error");
+            return;
+        }
+        const payload = {
+            id_lote: campos.get("id_lote").trim(),
+            id_medicamento: campos.get("id_medicamento").trim(),
+            sede: campos.get("sede").trim(),
+            vencimiento: campos.get("vencimiento"),
+            cantidad,
+        };
+        const enviar = form.querySelector('button[type="submit"]');
+        enviar.disabled = true;
+        try {
+            const res = await apiFetch("/api/lotes", "POST", payload);
+            if (res.ok) {
+                mostrarEstado(`Lote ${payload.id_lote} registrado.`, "exito");
+                form.reset();
+                await listar();
+            }
+        } finally {
+            enviar.disabled = false;
+        }
+    });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+    initLotes();
     initCatalogoM1();
     initSolicitudes();
     initRedSedes();
-    // Aquí se añadirán los init*() de Harold, Inmundo y Garrido
+    // Aquí se añadirán los init*() de Inmundo y Garrido
 });

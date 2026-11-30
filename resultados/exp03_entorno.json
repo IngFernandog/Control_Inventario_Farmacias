@@ -1,0 +1,20 @@
+{
+  "experimento": "EXP-03",
+  "fecha_utc": "2026-11-30T05:04:48.042459+00:00",
+  "python": "3.13.17",
+  "equipo": "Windows-11-10.0.26200-SP0",
+  "procesador": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+  "semilla": 7,
+  "tamanos": [
+    100,
+    1000,
+    10000
+  ],
+  "repeticiones": 10,
+  "protocolo_completo": true,
+  "distribucion": "Fechas estrictamente crecientes; misma lista de lotes para ambas variantes",
+  "hipotesis": "Construcción ordenada BST O(n²), AVL O(n log n); memoria de índices O(n)",
+  "medicion": "perf_counter y tracemalloc en pasadas separadas; sin SQL/red/dibujo",
+  "memoria": "Pico adicional de construcción; objetos Lote preparados antes de trazar",
+  "condicion": "Construcción de árboles nuevos; una pasada de calentamiento; orden alternado por semilla"
+}

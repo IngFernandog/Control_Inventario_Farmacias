@@ -57,5 +57,26 @@
     <button id="btn-red-aisladas" type="button">Listar Sedes Aisladas</button>
     <div id="resultado-red-aisladas"></div>
 </section>
+<!-- Bloque de Harold: la tabla conserva el inorden recibido del AVL. -->
+<section id="sec-lotes" aria-labelledby="titulo-lotes">
+    <h2 id="titulo-lotes">Lotes por vencimiento</h2>
+    <form id="form-lote-alta">
+        <label>ID del lote <input name="id_lote" type="text" maxlength="64" required></label>
+        <label>Medicamento <input name="id_medicamento" type="text" maxlength="64" required></label>
+        <label>Sede <input name="sede" type="text" maxlength="64" required></label>
+        <label>Vencimiento <input name="vencimiento" type="date" required></label>
+        <label>Cantidad inicial <input name="cantidad" type="number" min="0" step="1" required></label>
+        <button type="submit">Registrar lote</button>
+    </form>
+    <button id="btn-lotes-listar" type="button">Actualizar listado</button>
+    <p id="estado-lotes" role="status" aria-live="polite">Consulta los lotes registrados.</p>
+    <table>
+        <caption>Orden por vencimiento y, en caso de empate, por ID.</caption>
+        <thead><tr><th scope="col">ID</th><th scope="col">Medicamento</th><th scope="col">Sede</th>
+            <th scope="col">Vencimiento</th><th scope="col">Cantidad</th><th scope="col">Estado</th></tr></thead>
+        <tbody id="tabla-lotes"></tbody>
+    </table>
+</section>
+
 </body>
 </html>

@@ -1,673 +1,280 @@
+"""Persistencia MySQL: operaciones atómicas y recuperación de los TAD.
 
+El gestor publica los cambios en memoria después de confirmar cada escritura.
+No se comparten conexiones entre peticiones y no se construyen índices aquí.
 """
-GRUPO 07 - CONTROL DE INVENTARIO DE FARMACIAS
-Archivo: src/persistencia.py
-Responsable: Harold
-
-Conexion, almacenamiento y recuperacion de datos en MySQL.
-"""
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any, TypedDict
 
 import pymysql
+from pymysql.connections import Connection
+from pymysql.cursors import DictCursor
 
-from src.modelos import Medicamento, Sede, Lote, Movimiento, Solicitud
+from src.modelos import Medicamento, Sede, Lote, Movimiento, Solicitud, _texto
+
+
+class RegistroDuplicadoError(ValueError):
+    """ID u orden ya registrado; la ruta puede responder HTTP 409."""
+
+
+class ReferenciaInexistenteError(ValueError):
+    """Una referencia del registro no existe."""
+
+
+class EstadoInventario(TypedDict):
+    medicamentos: list[Medicamento]
+    sedes: list[Sede]
+    lotes: list[tuple[Lote, int]]
+    solicitudes: list[Solicitud]
+    conexiones: list[tuple[str, str, bool]]
+    movimientos: list[Movimiento]
+    siguiente_orden_solicitud: int
+
+
+def _lote(fila: dict[str, Any]) -> Lote:
+    return Lote(fila['id_lote'], fila['id_medicamento'], fila['sede'],
+                fila['vencimiento'], fila['cantidad'], bool(fila['activo']))
+
+
+def _solicitud(fila: dict[str, Any]) -> Solicitud:
+    return Solicitud(fila['id'], fila['sede'], fila['medicamento'],
+                     fila['cantidad'], fila['orden'])
+
+
+def _movimiento(fila: dict[str, Any]) -> Movimiento:
+    return Movimiento(fila['id_op'], fila['id_lote'], fila['delta'],
+                      fila['saldo_anterior'], fila['saldo_posterior'])
 
 
 class PersistenciaMySQL:
-
-    # --------------------------------------------------------
-    # 1. CONEXION A MYSQL
-    # --------------------------------------------------------
-
-    def __init__(self, host="localhost", usuario="root",
-                 password="", puerto=3306):
-
-        self.host = host
-        self.usuario = usuario
+    def __init__(self, host: str = 'localhost', usuario: str = 'root',
+                 password: str = '', puerto: int = 3306,
+                 base_datos: str = 'control_inventario_farmacias') -> None:
+        self.host = _texto(host, 'host')
+        self.usuario = _texto(usuario, 'usuario')
         self.password = password
+        if type(puerto) is not int or not 1 <= puerto <= 65535:
+            raise ValueError('El puerto debe estar entre 1 y 65535')
         self.puerto = puerto
-        self.base_datos = "control_inventario_farmacias"
+        self.base_datos = _texto(base_datos, 'base_datos')
 
-    def conectar(self):  # sourcery skip: inline-immediately-returned-variable
-        conexion = pymysql.connect(
-            host=self.host,
-            user=self.usuario,
-            password=self.password,
-            port=self.puerto,
-            database=self.base_datos,
-            cursorclass=pymysql.cursors.DictCursor,
-            autocommit=False
-        )
+    def conectar(self) -> Connection:
+        return pymysql.connect(host=self.host, user=self.usuario,
+                               password=self.password, port=self.puerto,
+                               database=self.base_datos, charset='utf8mb4',
+                               cursorclass=DictCursor, autocommit=False,
+                               connect_timeout=5)
 
-        return conexion
-
-    def comprobar_conexion(self):
+    @contextmanager
+    def _sesion(self, escritura: bool = False,
+                instantanea: bool = False) -> Iterator[DictCursor]:
         conexion = self.conectar()
-
         try:
-            cursor = conexion.cursor()
-            cursor.execute("SELECT VERSION() AS version")
-            resultado = cursor.fetchone()
-            cursor.close()
-
-            return resultado["version"]
-
+            with conexion.cursor() as cursor:
+                if instantanea:
+                    cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+                    cursor.execute('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
+                yield cursor
+                if escritura:
+                    conexion.commit()
+                else:
+                    conexion.rollback()  # Finaliza también la transacción de lectura.
+        except pymysql.IntegrityError as error:
+            conexion.rollback()
+            if error.args[0] == 1062:
+                raise RegistroDuplicadoError('ID u orden ya registrado') from error
+            if error.args[0] == 1452:
+                raise ReferenciaInexistenteError('Referencia inexistente') from error
+            raise
+        except Exception:
+            conexion.rollback()
+            raise
         finally:
             conexion.close()
 
-    # --------------------------------------------------------
-    # 2. MEDICAMENTOS
-    # --------------------------------------------------------
-
-    def guardar_medicamento(self, medicamento):  # sourcery skip: extract-method
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            sql = """
-                INSERT INTO medicamentos
-                (id_medicamento, denominacion)
-                VALUES (%s, %s)
-            """
-
-            datos = (
-                medicamento.id_medicamento,
-                medicamento.denominacion
-            )
-
+    def _consultar(self, sql: str, datos: tuple = ()) -> list[dict[str, Any]]:
+        with self._sesion() as cursor:
             cursor.execute(sql, datos)
-            conexion.commit()
-            cursor.close()
+            return list(cursor.fetchall())
 
-        except Exception:
-            conexion.rollback()
-            raise
+    def comprobar_conexion(self) -> str:
+        return self._consultar('SELECT VERSION() AS version')[0]['version']
 
-        finally:
-            conexion.close()
+    def guardar_medicamento(self, medicamento: Medicamento) -> None:
+        if not isinstance(medicamento, Medicamento):
+            raise TypeError('Se esperaba un Medicamento')
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('INSERT INTO medicamentos (id_medicamento, denominacion) '
+                           'VALUES (%s, %s)',
+                           (medicamento.id_medicamento, medicamento.denominacion))
 
-    def buscar_medicamento(self, id_medicamento):
-        conexion = self.conectar()
+    def buscar_medicamento(self, id_medicamento: str) -> Medicamento | None:
+        filas = self._consultar('SELECT id_medicamento, denominacion FROM medicamentos '
+                                'WHERE id_medicamento = %s',
+                                (_texto(id_medicamento, 'id_medicamento'),))
+        return Medicamento(**filas[0]) if filas else None
 
-        try:
-            cursor = conexion.cursor()
+    def listar_medicamentos(self) -> list[Medicamento]:
+        return [Medicamento(**f) for f in self._consultar(
+            'SELECT id_medicamento, denominacion FROM medicamentos ORDER BY id_medicamento')]
 
-            sql = """
-                SELECT id_medicamento, denominacion
-                FROM medicamentos
-                WHERE id_medicamento = %s
-            """
+    def guardar_sede(self, sede: Sede) -> None:
+        if not isinstance(sede, Sede):
+            raise TypeError('Se esperaba una Sede')
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('INSERT INTO sedes (id) VALUES (%s)', (sede.id,))
 
-            cursor.execute(sql, (id_medicamento,))
-            fila = cursor.fetchone()
-            cursor.close()
+    def listar_sedes(self) -> list[Sede]:
+        return [Sede(f['id']) for f in self._consultar('SELECT id FROM sedes ORDER BY id')]
 
-            if fila is None:
-                return None
+    def guardar_lote(self, lote: Lote) -> int:
+        """Devuelve la secuencia SQL; el gestor comparte el lote con los índices."""
+        if not isinstance(lote, Lote):
+            raise TypeError('Se esperaba un Lote')
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('INSERT INTO lotes '
+                           '(id_lote,id_medicamento,sede,vencimiento,cantidad,activo) '
+                           'VALUES (%s,%s,%s,%s,%s,%s)',
+                           (lote.id_lote, lote.id_medicamento, lote.sede,
+                            lote.vencimiento, lote.cantidad, lote.activo))
+            secuencia = int(cursor.lastrowid)
+        return secuencia
 
-            return Medicamento(fila["id_medicamento"], fila["denominacion"])
-        finally:
-            conexion.close()
+    def buscar_lote(self, id_lote: str) -> Lote | None:
+        filas = self._consultar('SELECT * FROM lotes WHERE id_lote = %s',
+                                (_texto(id_lote, 'id_lote'),))
+        return _lote(filas[0]) if filas else None
 
-    def listar_medicamentos(self):
-        conexion = self.conectar()
+    def listar_lotes(self) -> list[tuple[Lote, int]]:
+        # Orden de reconstrucción, no sustituye el listado web mediante el AVL.
+        return [(_lote(f), int(f['secuencia_alta'])) for f in self._consultar(
+            'SELECT * FROM lotes ORDER BY secuencia_alta')]
 
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                SELECT id_medicamento, denominacion
-                FROM medicamentos
-                ORDER BY id_medicamento
-            """)
-
-            filas = cursor.fetchall()
-            cursor.close()
-
-            medicamentos = []
-
-            for fila in filas:
-                medicamento = Medicamento(
-                    fila["id_medicamento"],
-                    fila["denominacion"]
-                )
-                medicamentos.append(medicamento)
-
-            return medicamentos
-
-        finally:
-            conexion.close()
-
-    # --------------------------------------------------------
-    # 3. SEDES
-    # --------------------------------------------------------
-
-    def guardar_sede(self, sede):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            sql = "INSERT INTO sedes (id) VALUES (%s)"
-            cursor.execute(sql, (sede.id,))
-
-            conexion.commit()
-            cursor.close()
-
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    def listar_sedes(self):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-            cursor.execute("SELECT id FROM sedes ORDER BY id")
-            filas = cursor.fetchall()
-            cursor.close()
-
-            sedes = []
-
-            for fila in filas:
-                sede = Sede(fila["id"])
-                sedes.append(sede)
-
-            return sedes
-
-        finally:
-            conexion.close()
-
-    # --------------------------------------------------------
-    # 4. LOTES
-    # --------------------------------------------------------
-
-    def guardar_lote(self, lote):  # sourcery skip: extract-method
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            sql = """
-                INSERT INTO lotes
-                (id_lote, id_medicamento, sede,
-                 vencimiento, cantidad, activo)
-                VALUES (%s, %s, %s, %s, %s, %s)
-            """
-
-            datos = (
-                lote.id_lote,
-                lote.id_medicamento,
-                lote.sede,
-                lote.vencimiento,
-                lote.cantidad,
-                lote.activo
-            )
-
-            cursor.execute(sql, datos)
-
-            secuencia = cursor.lastrowid
-
-            conexion.commit()
-            cursor.close()
-
-            return secuencia
-
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    def buscar_lote(self, id_lote):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            sql = "SELECT * FROM lotes WHERE id_lote = %s"
-            cursor.execute(sql, (id_lote,))
-
-            fila = cursor.fetchone()
-            cursor.close()
-
-            if fila is None:
-                return None
-
-            return Lote(
-                fila["id_lote"],
-                fila["id_medicamento"],
-                fila["sede"],
-                fila["vencimiento"],
-                fila["cantidad"],
-                bool(fila["activo"]),
-            )
-        finally:
-            conexion.close()
-
-    def listar_lotes(self):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                SELECT * FROM lotes
-                ORDER BY vencimiento, id_lote
-            """)
-
-            filas = cursor.fetchall()
-            cursor.close()
-
-            lotes = []
-
-            for fila in filas:
-                lote = Lote(
-                    fila["id_lote"],
-                    fila["id_medicamento"],
-                    fila["sede"],
-                    fila["vencimiento"],
-                    fila["cantidad"],
-                    bool(fila["activo"])
-                )
-
-                secuencia = fila["secuencia_alta"]
-                lotes.append((lote, secuencia))
-
-            return lotes
-
-        finally:
-            conexion.close()
-
-    def cambiar_estado_lote(self, id_lote, activo):
-        # sourcery skip: extract-method
+    def cambiar_estado_lote(self, id_lote: str, activo: bool) -> None:
+        id_lote = _texto(id_lote, 'id_lote')
         if type(activo) is not bool:
-            raise TypeError("El estado debe ser booleano")
+            raise TypeError('El estado debe ser booleano')
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('SELECT id_lote FROM lotes WHERE id_lote=%s FOR UPDATE', (id_lote,))
+            if cursor.fetchone() is None:
+                raise KeyError(id_lote)
+            cursor.execute('UPDATE lotes SET activo=%s WHERE id_lote=%s', (activo, id_lote))
 
-        conexion = self.conectar()
+    def registrar_movimiento(self, id_op: str, id_lote: str, delta: int) -> Movimiento:
+        """Bloquea el saldo y confirma movimiento y actualización juntos.
 
-        try:
-            cursor = conexion.cursor()
-
-            sql = """
-                UPDATE lotes
-                SET activo = %s
-                WHERE id_lote = %s
-            """
-
-            cursor.execute(sql, (activo, id_lote))
-
-            if cursor.rowcount == 0:
-                raise ValueError("Lote inexistente o sin cambios")
-
-            conexion.commit()
-            cursor.close()
-
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    # --------------------------------------------------------
-    # 5. MOVIMIENTOS DE INVENTARIO
-    # --------------------------------------------------------
-
-    def registrar_movimiento(self, id_op, id_lote, delta):
-        # sourcery skip: extract-method
-
+        Un ID repetido se rechaza sin volver a descontar. Un fallo no cambia SQL
+        ni el Lote en memoria, que esta clase nunca modifica.
+        """
+        id_op, id_lote = _texto(id_op, 'id_op'), _texto(id_lote, 'id_lote')
         if type(delta) is not int or delta == 0:
-            raise ValueError("Movimiento invalido")
-
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            # Verificar si la operacion ya existe
-            cursor.execute("""
-                SELECT id_op
-                FROM movimientos
-                WHERE id_op = %s
-            """, (id_op,))
-
-            if cursor.fetchone() is not None:
-                raise ValueError("Operacion duplicada")
-
-            # Bloquear el lote mientras se modifica
-            cursor.execute("""
-                SELECT cantidad, activo
-                FROM lotes
-                WHERE id_lote = %s
-                FOR UPDATE
-            """, (id_lote,))
-
+            raise ValueError('El movimiento debe ser un entero distinto de cero')
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('SELECT cantidad,activo FROM lotes WHERE id_lote=%s FOR UPDATE',
+                           (id_lote,))
             fila = cursor.fetchone()
-
             if fila is None:
-                raise ValueError("Lote inexistente")
+                raise KeyError(id_lote)
+            cursor.execute('SELECT id_op FROM movimientos WHERE id_op=%s', (id_op,))
+            if cursor.fetchone() is not None:
+                raise RegistroDuplicadoError('Operación duplicada')
+            if not fila['activo']:
+                raise ValueError('Lote inactivo')
+            if fila['cantidad'] + delta < 0:
+                raise ValueError('Stock insuficiente')
+            movimiento = Movimiento(id_op, id_lote, delta, fila['cantidad'],
+                                    fila['cantidad'] + delta)
+            cursor.execute('UPDATE lotes SET cantidad=%s WHERE id_lote=%s',
+                           (movimiento.saldo_posterior, id_lote))
+            cursor.execute('INSERT INTO movimientos '
+                           '(id_op,id_lote,delta,saldo_anterior,saldo_posterior) '
+                           'VALUES (%s,%s,%s,%s,%s)',
+                           (id_op, id_lote, delta, movimiento.saldo_anterior,
+                            movimiento.saldo_posterior))
+        return movimiento
 
-            if not fila["activo"]:
-                raise ValueError("Lote inactivo")
+    def listar_movimientos(self) -> list[Movimiento]:
+        return [_movimiento(f) for f in self._consultar(
+            'SELECT * FROM movimientos ORDER BY id_op')]
 
-            saldo_anterior = fila["cantidad"]
-            saldo_posterior = saldo_anterior + delta
+    def consultar_stock(self, id_medicamento: str, sede: str) -> int:
+        filas = self._consultar('SELECT COALESCE(SUM(cantidad),0) AS total FROM lotes '
+                                'WHERE id_medicamento=%s AND sede=%s AND activo=TRUE',
+                                (_texto(id_medicamento, 'id_medicamento'), _texto(sede, 'sede')))
+        return int(filas[0]['total'])
 
-            if saldo_posterior < 0:
-                raise ValueError("Stock insuficiente")
+    def guardar_solicitud(self, solicitud: Solicitud) -> None:
+        if not isinstance(solicitud, Solicitud):
+            raise TypeError('Se esperaba una Solicitud')
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('INSERT INTO solicitudes '
+                           '(id,sede,medicamento,cantidad,orden,atendida) '
+                           'VALUES (%s,%s,%s,%s,%s,FALSE)',
+                           (solicitud.id, solicitud.sede, solicitud.medicamento,
+                            solicitud.cantidad, solicitud.orden))
 
-            # Validar el objeto del movimiento
-            movimiento = Movimiento(
-                id_op,
-                id_lote,
-                delta,
-                saldo_anterior,
-                saldo_posterior
-            )
+    def listar_solicitudes(self, solo_pendientes: bool = True) -> list[Solicitud]:
+        filtro = ' WHERE atendida=FALSE' if solo_pendientes else ''
+        return [_solicitud(f) for f in self._consultar(
+            'SELECT * FROM solicitudes' + filtro + ' ORDER BY orden,id')]
 
-            # Actualizar el saldo
-            cursor.execute("""
-                UPDATE lotes
-                SET cantidad = %s
-                WHERE id_lote = %s
-            """, (saldo_posterior, id_lote))
-
-            # Guardar el movimiento
-            cursor.execute("""
-                INSERT INTO movimientos
-                (id_op, id_lote, delta,
-                 saldo_anterior, saldo_posterior)
-                VALUES (%s, %s, %s, %s, %s)
-            """, (
-                movimiento.id_op,
-                movimiento.id_lote,
-                movimiento.delta,
-                movimiento.saldo_anterior,
-                movimiento.saldo_posterior
-            ))
-
-            conexion.commit()
-            cursor.close()
-
-            return movimiento
-
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    def listar_movimientos(self):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                SELECT id_op, id_lote, delta,
-                       saldo_anterior, saldo_posterior
-                FROM movimientos
-                ORDER BY id_op
-            """)
-
-            filas = cursor.fetchall()
-            cursor.close()
-
-            movimientos = []
-
-            for fila in filas:
-                movimiento = Movimiento(
-                    fila["id_op"],
-                    fila["id_lote"],
-                    fila["delta"],
-                    fila["saldo_anterior"],
-                    fila["saldo_posterior"]
-                )
-                movimientos.append(movimiento)
-
-            return movimientos
-
-        finally:
-            conexion.close()
-
-    def consultar_stock(self, id_medicamento, sede):
-        # sourcery skip: assign-if-exp, reintroduce-else
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                SELECT SUM(cantidad) AS total
-                FROM lotes
-                WHERE id_medicamento = %s
-                AND sede = %s
-                AND activo = TRUE
-            """, (id_medicamento, sede))
-
-            fila = cursor.fetchone()
-            cursor.close()
-
-            if fila["total"] is None:
-                return 0
-
-            return int(fila["total"])
-
-        finally:
-            conexion.close()
-
-    # --------------------------------------------------------
-    # 6. SOLICITUDES
-    # --------------------------------------------------------
-
-    def guardar_solicitud(self, solicitud):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                INSERT INTO solicitudes
-                (id, sede, medicamento, cantidad, orden, atendida)
-                VALUES (%s, %s, %s, %s, %s, FALSE)
-            """, (
-                solicitud.id,
-                solicitud.sede,
-                solicitud.medicamento,
-                solicitud.cantidad,
-                solicitud.orden
-            ))
-
-            conexion.commit()
-            cursor.close()
-
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    def listar_solicitudes(self, solo_pendientes=True):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            if solo_pendientes:
-                cursor.execute("""
-                    SELECT * FROM solicitudes
-                    WHERE atendida = FALSE
-                    ORDER BY orden, id
-                """)
-            else:
-                cursor.execute("""
-                    SELECT * FROM solicitudes
-                    ORDER BY orden, id
-                """)
-
-            filas = cursor.fetchall()
-            cursor.close()
-
-            solicitudes = []
-
-            for fila in filas:
-                solicitud = Solicitud(
-                    fila["id"],
-                    fila["sede"],
-                    fila["medicamento"],
-                    fila["cantidad"],
-                    fila["orden"]
-                )
-                solicitudes.append(solicitud)
-
-            return solicitudes
-
-        finally:
-            conexion.close()
-
-    def atender_solicitud(self, id_solicitud):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                UPDATE solicitudes
-                SET atendida = TRUE
-                WHERE id = %s AND atendida = FALSE
-            """, (id_solicitud,))
-
+    def atender_solicitud(self, id_solicitud: str) -> None:
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('UPDATE solicitudes SET atendida=TRUE '
+                           'WHERE id=%s AND atendida=FALSE',
+                           (_texto(id_solicitud, 'id_solicitud'),))
             if cursor.rowcount == 0:
-                raise ValueError(
-                    "Solicitud inexistente o ya atendida"
-                )
+                raise ValueError('Solicitud inexistente o ya atendida')
 
-            conexion.commit()
-            cursor.close()
-
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    # --------------------------------------------------------
-    # 7. CONEXIONES ENTRE SEDES
-    # --------------------------------------------------------
-
-    def guardar_conexion(self, origen, destino):
-
+    @staticmethod
+    def _enlace(origen: str, destino: str) -> tuple[str, str]:
+        origen, destino = _texto(origen, 'origen'), _texto(destino, 'destino')
         if origen == destino:
-            raise ValueError("Las sedes deben ser diferentes")
+            raise ValueError('Las sedes deben ser diferentes')
+        return (origen, destino) if origen < destino else (destino, origen)
 
-        # Guardar cada enlace una sola vez
-        if origen > destino:
-            origen, destino = destino, origen
+    def guardar_conexion(self, origen: str, destino: str) -> None:
+        enlace = self._enlace(origen, destino)
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('INSERT INTO conexiones (origen,destino,activa) VALUES (%s,%s,TRUE) '
+                           'ON DUPLICATE KEY UPDATE activa=TRUE', enlace)
 
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                INSERT INTO conexiones
-                (origen, destino, activa)
-                VALUES (%s, %s, TRUE)
-                ON DUPLICATE KEY UPDATE activa = TRUE
-            """, (origen, destino))
-
-            conexion.commit()
-            cursor.close()
-
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    def bloquear_conexion(self, origen, destino):
-        # sourcery skip: extract-method
-
-        if origen > destino:
-            origen, destino = destino, origen
-
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            cursor.execute("""
-                UPDATE conexiones
-                SET activa = FALSE
-                WHERE origen = %s
-                AND destino = %s
-                AND activa = TRUE
-            """, (origen, destino))
-
+    def bloquear_conexion(self, origen: str, destino: str) -> bool:
+        enlace = self._enlace(origen, destino)
+        with self._sesion(escritura=True) as cursor:
+            cursor.execute('UPDATE conexiones SET activa=FALSE '
+                           'WHERE origen=%s AND destino=%s AND activa=TRUE', enlace)
             bloqueada = cursor.rowcount == 1
+        return bloqueada
 
-            conexion.commit()
-            cursor.close()
+    def listar_conexiones(self, incluir_bloqueadas: bool = False) -> list[dict[str, Any]]:
+        filtro = '' if incluir_bloqueadas else ' WHERE activa=TRUE'
+        return self._consultar('SELECT origen,destino,activa FROM conexiones' + filtro +
+                               ' ORDER BY origen,destino')
 
-            return bloqueada
+    def cargar_estado(self) -> EstadoInventario:
+        """Una instantánea InnoDB para todas las tablas, incluidos aislados.
 
-        except Exception:
-            conexion.rollback()
-            raise
-
-        finally:
-            conexion.close()
-
-    def listar_conexiones(self, incluir_bloqueadas=False):
-        conexion = self.conectar()
-
-        try:
-            cursor = conexion.cursor()
-
-            if incluir_bloqueadas:
-                cursor.execute("""
-                    SELECT origen, destino, activa
-                    FROM conexiones
-                    ORDER BY origen, destino
-                """)
-            else:
-                cursor.execute("""
-                    SELECT origen, destino, activa
-                    FROM conexiones
-                    WHERE activa = TRUE
-                    ORDER BY origen, destino
-                """)
-
-            filas = cursor.fetchall()
-            cursor.close()
-
-            return filas
-
-        finally:
-            conexion.close()
-
-    # --------------------------------------------------------
-    # 8. RECUPERAR LOS DATOS
-    # --------------------------------------------------------
-
-    def cargar_estado(self):
-        """Recupera todos los datos para reconstruir los TAD."""
-
-        estado = {"medicamentos": self.listar_medicamentos()}
-
-        estado["sedes"] = self.listar_sedes()
-        estado["lotes"] = self.listar_lotes()
-        estado["solicitudes"] = self.listar_solicitudes()
-        estado["conexiones"] = self.listar_conexiones(True)
-        estado["movimientos"] = self.listar_movimientos()
-
-        return estado
+        El gestor reconstruye los TAD con estos objetos canónicos; el próximo
+        orden considera también solicitudes atendidas. No reemplaza estado en
+        memoria hasta terminar correctamente esta recuperación.
+        """
+        with self._sesion(instantanea=True) as cursor:
+            cursor.execute('SELECT id_medicamento,denominacion FROM medicamentos ORDER BY id_medicamento')
+            medicamentos = [Medicamento(**f) for f in cursor.fetchall()]
+            cursor.execute('SELECT id FROM sedes ORDER BY id')
+            sedes = [Sede(f['id']) for f in cursor.fetchall()]
+            cursor.execute('SELECT * FROM lotes ORDER BY secuencia_alta')
+            lotes = [(_lote(f), int(f['secuencia_alta'])) for f in cursor.fetchall()]
+            cursor.execute('SELECT * FROM solicitudes WHERE atendida=FALSE ORDER BY orden,id')
+            solicitudes = [_solicitud(f) for f in cursor.fetchall()]
+            cursor.execute('SELECT COALESCE(MAX(orden),0)+1 AS siguiente FROM solicitudes')
+            siguiente = int(cursor.fetchone()['siguiente'])
+            cursor.execute('SELECT origen,destino,activa FROM conexiones ORDER BY origen,destino')
+            conexiones = [(f['origen'], f['destino'], bool(f['activa'])) for f in cursor.fetchall()]
+            cursor.execute('SELECT * FROM movimientos ORDER BY id_op')
+            movimientos = [_movimiento(f) for f in cursor.fetchall()]
+        return EstadoInventario(medicamentos=medicamentos, sedes=sedes, lotes=lotes,
+                                solicitudes=solicitudes, conexiones=conexiones,
+                                movimientos=movimientos, siguiente_orden_solicitud=siguiente)
