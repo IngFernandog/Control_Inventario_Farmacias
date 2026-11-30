@@ -71,7 +71,7 @@ class GrafoFarmacias:
         return orden
 
     def dfs(self, id_origen: str) -> List[str]:
-    
+
         self._validar_sede_existe(id_origen)
 
         visitados: Set[str] = set()
@@ -85,10 +85,11 @@ class GrafoFarmacias:
             visitados.add(actual)
             orden.append(actual)
 
-            for vecino in reversed(self._adyacencia[actual]):
-                if vecino not in visitados:
-                    pila.append(vecino)
-
+            pila.extend(
+                vecino
+                for vecino in reversed(self._adyacencia[actual])
+                if vecino not in visitados
+            )
         return orden
 
     def aisladas(self) -> List[str]:

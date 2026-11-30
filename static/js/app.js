@@ -258,6 +258,7 @@ function initLotes() {
             if (res.ok) {
                 mostrarEstado(`Lote ${payload.id_lote} registrado.`, "exito");
                 form.reset();
+                document.dispatchEvent(new Event("lote:actualizado"));
                 await listar();
             }
         } finally {
@@ -266,10 +267,63 @@ function initLotes() {
     });
 }
 
+// VENCIMIENTOS (Inmundo): consulta HeapVencimientos.proximo().
+function initVencimientos() {
+    const boton = document.getElementById("btn-lote-proximo");
+    const estado = document.getElementById("estado-proximo");
+    const detalle = document.getElementById("detalle-proximo");
+    if (!boton || !estado || !detalle) return;
+
+    async function consultar() {
+        boton.disabled = true;
+        estado.className = "estado-seccion";
+        estado.textContent = "Consultando el inventario…";
+        detalle.hidden = true;
+        try {
+            const res = await apiFetch("/api/lotes/proximo");
+            if (!res.ok) {
+                estado.textContent = "No se pudo consultar el próximo vencimiento.";
+                return;
+            }
+
+            const lote = res.datos && res.datos.lote;
+            if (!lote) {
+                estado.classList.add("estado-vacio");
+                estado.textContent = "No hay lotes activos con unidades disponibles.";
+                mostrarEstado("Consulta de vencimientos actualizada.", "info");
+                return;
+            }
+
+            const valores = {
+                "proximo-id": lote.id_lote,
+                "proximo-medicamento": lote.id_medicamento,
+                "proximo-sede": lote.sede,
+                "proximo-fecha": lote.vencimiento,
+                "proximo-cantidad": lote.cantidad,
+            };
+            for (const [id, valor] of Object.entries(valores)) {
+                const campo = document.getElementById(id);
+                if (campo) campo.textContent = String(valor);
+            }
+            detalle.hidden = false;
+            estado.classList.add("estado-ok");
+            estado.textContent = "Próximo lote elegible: " + lote.id_lote + ".";
+            mostrarEstado("Próximo vencimiento actualizado.", "exito");
+        } finally {
+            boton.disabled = false;
+        }
+    }
+
+    boton.addEventListener("click", consultar);
+    document.addEventListener("lote:actualizado", consultar);
+    void consultar();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     initLotes();
     initCatalogoM1();
     initSolicitudes();
     initRedSedes();
-    // Aquí se añadirán los init*() de Inmundo y Garrido
+    initVencimientos();
+    // Aquí se añadirá el init*() de Garrido.
 });

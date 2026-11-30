@@ -78,5 +78,22 @@
     </table>
 </section>
 
+<!-- Bloque de Inmundo: selección del próximo lote elegible mediante heap. -->
+<section id="sec-vencimientos" aria-labelledby="titulo-vencimientos">
+    <h2 id="titulo-vencimientos">Próximo vencimiento</h2>
+    <p class="ayuda">Consulta el lote activo con saldo que vence primero. En fechas iguales se respeta el orden de alta.</p>
+    <button id="btn-lote-proximo" type="button">Consultar próximo lote</button>
+    <p id="estado-proximo" class="estado-seccion" role="status" aria-live="polite">
+        Consultando el inventario…
+    </p>
+    <dl id="detalle-proximo" class="detalle-lote" hidden>
+        <div><dt>Lote</dt><dd id="proximo-id"></dd></div>
+        <div><dt>Medicamento</dt><dd id="proximo-medicamento"></dd></div>
+        <div><dt>Sede</dt><dd id="proximo-sede"></dd></div>
+        <div><dt>Vencimiento</dt><dd id="proximo-fecha"></dd></div>
+        <div><dt>Unidades disponibles</dt><dd id="proximo-cantidad"></dd></div>
+    </dl>
+</section>
+
 </body>
 </html>
