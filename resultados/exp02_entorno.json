@@ -1,0 +1,38 @@
+{
+  "experimento": "EXP-02",
+  "fecha_utc": "2026-11-30T16:50:52.691409+00:00",
+  "python": "3.13.5",
+  "equipo": "Windows-11-10.0.26300-SP0",
+  "procesador": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "semilla": 7,
+  "tamanos": [
+    100,
+    1000,
+    10000
+  ],
+  "repeticiones": 10,
+  "protocolo_completo": true,
+  "distribucion": "Cada cinco secuencias de alta comparten fecha; orden de inserción barajado con semilla fija.",
+  "hipotesis": "Barrido O(n); raíz válida del heap O(1); descartar k raíces agotadas/inactivas O(k log n); almacenamiento del heap O(n).",
+  "escenarios": {
+    "raiz_valida": "Todas las raíces son elegibles; la primera consulta devuelve la raíz.",
+    "raices_descartadas": "El 10 % de las raíces más próximas se agota o desactiva después de insertarse; la consulta las elimina antes de devolver el mínimo elegible."
+  },
+  "medicion": "perf_counter para consulta con datos preparados; tracemalloc en pasada separada. Sin SQL, red, generación ni gráficos.",
+  "memoria": "Heap: pico de construcción del índice y consulta, con Lote preexistentes. Barrido: asignación adicional de la consulta sobre una lista preexistente.",
+  "condicion": "Lotes y estados restaurados en cada repetición; el orden de variantes y escenarios se alterna con la semilla.",
+  "comparabilidad_exp03": {
+    "comparable": false,
+    "claves_comparadas": [
+      "python",
+      "equipo",
+      "procesador"
+    ],
+    "diferencias": [
+      "python",
+      "equipo",
+      "procesador"
+    ],
+    "nota": "El entorno registrado para EXP-03 difiere del de EXP-02 (python: EXP-03='3.13.17', EXP-02='3.13.5'; equipo: EXP-03='Windows-11-10.0.26200-SP0', EXP-02='Windows-11-10.0.26300-SP0'; procesador: EXP-03='Intel64 Family 6 Model 142 Stepping 12, GenuineIntel', EXP-02='Intel64 Family 6 Model 186 Stepping 3, GenuineIntel'). No compares sus tiempos entre experimentos sin repetirlos en un mismo entorno."
+  }
+}
