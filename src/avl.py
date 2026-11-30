@@ -102,10 +102,7 @@ class ArbolLotes:
         while actual is not None:
             if clave == actual.lote.clave:
                 return actual.lote
-            if clave < actual.lote.clave:
-                actual = actual.izquierdo
-            else:
-                actual = actual.derecho
+            actual = actual.izquierdo if clave < actual.lote.clave else actual.derecho
         return None
 
     def en_orden(self) -> list[Lote]:
