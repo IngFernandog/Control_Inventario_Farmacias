@@ -31,16 +31,13 @@ class ColaSolicitudes(Generic[T]):
         nuevo = _Nodo(objeto)
         if self._final is None:
             self._frente = nuevo
-            self._final = nuevo
         else:
             self._final.siguiente = nuevo
-            self._final = nuevo
+        self._final = nuevo
         self._tamano += 1
 
     def frente(self) -> Optional[T]:
-        if self._frente is None:
-            return None
-        return self._frente.dato
+        return None if self._frente is None else self._frente.dato
 
     def desencolar(self) -> Optional[T]:
  

@@ -11,6 +11,7 @@ import pymysql
 from pymysql.connections import Connection
 from pymysql.cursors import DictCursor
 
+from src.datos import DatosIniciales
 from src.modelos import Medicamento, Sede, Lote, Movimiento, Solicitud, _texto
 
 
@@ -278,3 +279,37 @@ class PersistenciaMySQL:
         return EstadoInventario(medicamentos=medicamentos, sedes=sedes, lotes=lotes,
                                 solicitudes=solicitudes, conexiones=conexiones,
                                 movimientos=movimientos, siguiente_orden_solicitud=siguiente)
+
+    def importar_datos(self, datos: "DatosIniciales") -> dict[str, int]:
+        """Inserta altas en una transacción, conservando todo registro ya existente."""
+        cantidades = {}
+
+        def insertar_faltantes(cursor, tabla, columnas, claves, filas):
+            # Tabla y columnas provienen de las constantes de este método.
+            condicion = " AND ".join(f"{campo}=%s" for campo in claves)
+            consulta = f"SELECT 1 FROM {tabla} WHERE {condicion} FOR UPDATE"
+            valores = ", ".join(["%s"] * len(columnas))
+            alta = f"INSERT INTO {tabla} ({', '.join(columnas)}) VALUES ({valores})"
+            nuevos = 0
+            for fila in filas:
+                cursor.execute(consulta, fila[:len(claves)])
+                if cursor.fetchone() is None:
+                    cursor.execute(alta, fila)
+                    nuevos += 1
+            cantidades[tabla] = nuevos
+
+        with self._sesion(escritura=True) as cursor:
+            insertar_faltantes(cursor, "medicamentos", ("id_medicamento", "denominacion"),
+                               ("id_medicamento",),
+                               ((m.id_medicamento, m.denominacion) for m in datos.medicamentos))
+            insertar_faltantes(cursor, "sedes", ("id",), ("id",), ((s,) for s in datos.sedes()))
+            insertar_faltantes(cursor, "lotes",
+                               ("id_lote", "id_medicamento", "sede", "vencimiento", "cantidad"),
+                               ("id_lote",), ((lote.id_lote, lote.id_medicamento, lote.sede,
+                                              lote.vencimiento, lote.cantidad) for lote in datos.lotes))
+            insertar_faltantes(cursor, "solicitudes", ("id", "sede", "medicamento", "cantidad", "orden"),
+                               ("id",), ((s.id, s.sede, s.medicamento, s.cantidad, s.orden)
+                                         for s in datos.solicitudes))
+            insertar_faltantes(cursor, "conexiones", ("origen", "destino"),
+                               ("origen", "destino"), datos.conexiones)
+        return cantidades
