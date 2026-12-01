@@ -319,11 +319,84 @@ function initVencimientos() {
     void consultar();
 }
 
+// GESTIÓN DE MOVIMIENTOS, STOCK Y ALERTAS (Garrido / Fernandito)
+function initMovimientosStockAlertas() {
+    const formMov = document.getElementById("form-movimiento");
+    const formStock = document.getElementById("form-stock");
+    const formAlertas = document.getElementById("form-alertas");
+
+    const salidaMov = document.getElementById("resultado-movimiento");
+    const salidaStock = document.getElementById("resultado-stock");
+    const salidaAlertas = document.getElementById("resultado-alertas");
+
+    if (formMov) {
+        formMov.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const payload = {
+                id_op: document.getElementById("input-mov-op").value.trim(),
+                id_lote: document.getElementById("input-mov-lote").value.trim(),
+                delta: Number(document.getElementById("input-mov-delta").value)
+            };
+
+            const res = await apiFetch("/api/movimientos", "POST", payload);
+            if (res.ok) {
+                mostrarEstado(`Movimiento ${payload.id_op} registrado con éxito.`, "exito");
+                const mov = res.datos.movimiento;
+                if (salidaMov) {
+                    salidaMov.textContent = `Operación: ${mov.id_op} | Lote: ${mov.id_lote} | Saldo Anterior: ${mov.saldo_anterior} -> Nuevo Saldo: ${mov.saldo_posterior}`;
+                }
+                formMov.reset();
+            }
+        });
+    }
+
+    if (formStock) {
+        formStock.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const medicamento = document.getElementById("input-stock-med").value.trim();
+            const sede = document.getElementById("input-stock-sede").value.trim();
+
+            const res = await apiFetch(`/api/stock?medicamento=${encodeURIComponent(medicamento)}&sede=${encodeURIComponent(sede)}`, "GET");
+            if (res.ok) {
+                mostrarEstado(`Stock consultado para ${medicamento} en sede ${sede}.`, "exito");
+                if (salidaStock) {
+                    salidaStock.textContent = `Stock disponible: ${res.datos.stock} unidades.`;
+                }
+            }
+        });
+    }
+
+    if (formAlertas) {
+        formAlertas.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const umbral = document.getElementById("input-alerta-umbral").value.trim();
+
+            const res = await apiFetch(`/api/alertas?umbral=${encodeURIComponent(umbral)}`, "GET");
+            if (res.ok) {
+                const alertas = res.datos.alertas || [];
+                mostrarEstado(`Se encontraron ${alertas.length} alertas con umbral <= ${umbral}.`, "exito");
+                if (salidaAlertas) {
+                    if (alertas.length === 0) {
+                        salidaAlertas.textContent = "No hay alertas de stock bajo.";
+                    } else {
+                        let html = "<ul>";
+                        for (const a of alertas) {
+                            html += `<li>Medicamento: <strong>${a.medicamento}</strong> | Sede: <strong>${a.sede}</strong> | Saldo: ${a.stock}</li>`;
+                        }
+                        html += "</ul>";
+                        salidaAlertas.innerHTML = html;
+                    }
+                }
+            }
+        });
+    }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     initLotes();
     initCatalogoM1();
     initSolicitudes();
     initRedSedes();
     initVencimientos();
-    // Aquí se añadirá el init*() de Garrido.
+    initMovimientosStockAlertas(); 
 });

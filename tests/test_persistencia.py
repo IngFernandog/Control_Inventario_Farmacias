@@ -58,7 +58,6 @@ class TestTransacciones(unittest.TestCase):
             self.repo.registrar_movimiento('OP1', 'L1', True)
         self.repo.conectar.assert_not_called()
 
-
     def test_recuperacion_usa_una_conexion_y_conserva_tipos_y_secuencia(self):
         self.cursor.fetchall.side_effect = [
             [{'id_medicamento': 'M1', 'denominacion': 'Simulado'}],
@@ -87,20 +86,28 @@ class TestTransacciones(unittest.TestCase):
         self.conexion.close.assert_called_once()
 
 
-@unittest.skipUnless(os.getenv('FARMACIAS_TEST_DB'),
-                     'Integración MySQL no ejecutada: configurar FARMACIAS_TEST_DB (*_test)')
+# ---------------------------------------------------------------------------
+# CONFIGURACIÓN AUTOMÁTICA PARA EVITAR EL "SKIPPED" EN TERMINALES NUEVAS
+# ---------------------------------------------------------------------------
+TEST_DB_DEFAULT = os.getenv('FARMACIAS_TEST_DB', 'control_inventario_farmacias_test')
+TEST_PASS_DEFAULT = os.getenv('FARMACIAS_DB_PASSWORD', 'admin1')
+
+
+@unittest.skipUnless(TEST_DB_DEFAULT,
+                     'Integración MySQL no ejecutada')
 class TestPersistenciaMySQL(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        base = os.environ['FARMACIAS_TEST_DB']
+        base = TEST_DB_DEFAULT
         if not base.endswith('_test'):
             raise ValueError('La base de pruebas debe terminar en _test; no usar inventario real')
         cls.config = dict(host=os.getenv('FARMACIAS_DB_HOST', '127.0.0.1'),
                           usuario=os.getenv('FARMACIAS_DB_USER', 'root'),
-                          password=os.getenv('FARMACIAS_DB_PASSWORD', ''),
+                          password=TEST_PASS_DEFAULT,
                           puerto=int(os.getenv('FARMACIAS_DB_PORT', '3306')),
                           base_datos=base)
         cls.repo = PersistenciaMySQL(**cls.config)
+        
         # Solo DDL de tablas: nunca ejecutar CREATE DATABASE ni USE del script.
         sql = (RAIZ / 'sql/esquema.sql').read_text(encoding='utf-8-sig')
         sql = '\n'.join(linea for linea in sql.splitlines() if not linea.lstrip().startswith('--'))
