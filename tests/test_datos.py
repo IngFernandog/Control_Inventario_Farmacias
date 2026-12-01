@@ -4,7 +4,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock
 
-from src.datos import cargar, generar_muestra, leer_datos
+from collections import Counter
+
+from src.datos import cargar, generar_datos, generar_muestra, leer_datos, main
 from src.gestor import GestorInventario
 from src.persistencia import PersistenciaMySQL
 
@@ -90,3 +92,46 @@ class TestDatos(unittest.TestCase):
         self.assertEqual(sum(repo.importar_datos(datos).values()), 0)
         for clave, estado in cambios.items():
             self.assertEqual(registros[clave], estado)
+
+
+class TestGenerarDatos(unittest.TestCase):
+    def setUp(self):
+        temporal = tempfile.TemporaryDirectory()
+        self.addCleanup(temporal.cleanup)
+        self.raiz = Path(temporal.name)
+
+    def test_distribucion_documentada(self):
+        generar_datos(self.raiz / "a", 7)
+        datos = leer_datos(self.raiz / "a")
+        self.assertEqual((len(datos.medicamentos), len(datos.lotes), len(datos.solicitudes)), (12, 40, 15))
+        self.assertEqual([l.sede for l in datos.lotes[:5]], list("ABCDE"))
+        fechas = Counter(l.vencimiento for l in datos.lotes)
+        self.assertEqual(sum(1 for n in fechas.values() if n > 1), 8)
+        self.assertEqual(sum(1 for l in datos.lotes if l.cantidad == 0), 7)
+        self.assertTrue(all(1 <= l.cantidad <= 50 for l in datos.lotes if l.cantidad))
+        self.assertTrue(all(1 <= s.cantidad <= 10 for s in datos.solicitudes))
+        self.assertEqual([s.orden for s in datos.solicitudes], list(range(1, 16)))
+        enlazadas = {sede for enlace in datos.conexiones for sede in enlace}
+        self.assertEqual(set(datos.sedes()) - enlazadas, {"E"})
+
+    def test_reproducible_y_semilla_distinta(self):
+        generar_datos(self.raiz / "a", 7)
+        generar_datos(self.raiz / "b", 7)
+        generar_datos(self.raiz / "c", 8)
+        for archivo in (self.raiz / "a").iterdir():
+            self.assertEqual(archivo.read_bytes(), (self.raiz / "b" / archivo.name).read_bytes())
+        self.assertNotEqual((self.raiz / "a" / "lotes.csv").read_bytes(),
+                            (self.raiz / "c" / "lotes.csv").read_bytes())
+
+    def test_no_sobrescribe_pero_acepta_csv_con_solo_encabezado(self):
+        generar_datos(self.raiz / "a", 7)
+        with self.assertRaises(FileExistsError):
+            generar_datos(self.raiz / "a", 7)
+        vacia = self.raiz / "vacia"
+        vacia.mkdir()
+        (vacia / "lotes.csv").write_text("id_lote,id_medicamento,sede,vencimiento,cantidad\n", encoding="utf-8")
+        generar_datos(vacia, 7)
+
+    def test_comando_generar(self):
+        self.assertEqual(main(["generar", "--semilla", "7", "--salida", str(self.raiz / "x")]), 0)
+        self.assertEqual(main(["generar", "--salida", str(self.raiz / "x")]), 1)
