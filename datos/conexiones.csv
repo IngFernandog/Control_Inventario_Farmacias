@@ -1,1 +1,5 @@
 origen,destino
+A,B
+B,C
+A,C
+C,D
