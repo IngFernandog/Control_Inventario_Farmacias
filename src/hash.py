@@ -58,9 +58,9 @@ class HashMedicamentos(Generic[T]):
         return None
 
     def insertar(self, clave: str, registro: T) -> None:
-        clave = _texto(clave, "clave")
         if registro is None:
             raise ValueError("el registro no puede ser None")
+        clave = _texto(clave, "clave")
         if self.buscar(clave) is not None:
             raise ValueError(f"ID duplicado: {clave}")
         if (self._cantidad + 1) / self.capacidad > 0.75:

@@ -72,3 +72,6 @@ class TestHeapVencimientos(unittest.TestCase):
                 lote.activo = True
                 heap.asegurar_presencia(lote, 1)
                 self.assertIs(heap.proximo(), lote)
+
+    if __name__ == "__main__":
+        unittest.main(verbosity=2)

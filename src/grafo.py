@@ -60,7 +60,6 @@ class GrafoFarmacias:
 
         while not cola.esta_vacia():
             actual = cola.desencolar()
-            assert actual is not None
             orden.append(actual)
 
             for vecino in self._adyacencia[actual]:
