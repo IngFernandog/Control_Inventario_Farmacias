@@ -4,173 +4,549 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sistema de Inventario Farmacéutico</title>
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
     <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
 </head>
-<body class="bg-slate-100 text-slate-800 min-base p-6">
+<body>
 
-    <!-- Contenedor Principal -->
-    <div class="max-w-7xl mx-auto space-y-6">
-        
-        <!-- Cabecera Fija (Sticky) -->
-        <header class="sticky top-4 z-50 bg-white/95 backdrop-blur shadow-lg rounded-xl p-6 flex flex-col md:flex-row justify-between items-center transition-all">
-            <div>
-                <h1 class="text-2xl font-bold text-slate-900">Control de Inventario y Farmacias</h1>
-                <p class="text-sm text-slate-500">Simulación orientada a objetos con TADs (Hash, AVL, Heap, Colas y Grafos)</p>
-            </div>
-            <div id="panel-mensajes" class="mt-4 md:mt-0 text-sm font-medium px-4 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800">
-                Sistema activo y conectado a MySQL
-            </div>
-        </header>
+    <header class="cabecera">
+        <div class="contenedor cabecera-contenido">
+            <div class="marca">
+                <span class="marca-icono" aria-hidden="true">
+                    <svg viewBox="0 0 32 32" fill="none">
+                        <rect x="3" y="3" width="26" height="26" rx="6" stroke="currentColor" stroke-width="2"/>
+                        <path d="M16 9v14M9 16h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                    </svg>
+                </span>
 
-        <!-- Grid de Secciones -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-
-            <!-- Tarjeta 1: Catálogo de Medicamentos -->
-            <section id="sec-catalogo" class="bg-white shadow rounded-xl p-5 space-y-4">
-                <h2 class="text-lg font-semibold text-blue-600 border-b pb-2">Catálogo de Medicamentos</h2>
-                <form id="form-med-alta" class="space-y-3">
-                    <input id="input-med-id" type="text" placeholder="ID (ej. M1)" required class="w-full border rounded p-2 text-sm">
-                    <input id="input-med-nombre" type="text" placeholder="Denominación" required class="w-full border rounded p-2 text-sm">
-                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 rounded text-sm transition">Registrar Medicamento</button>
-                </form>
-                <form id="form-med-buscar" class="space-y-3 pt-2 border-t">
-                    <input id="input-med-buscar-id" type="text" placeholder="Buscar ID (ej. M1)" required class="w-full border rounded p-2 text-sm">
-                    <button type="submit" class="w-full bg-slate-700 hover:bg-slate-800 text-white font-medium py-2 rounded text-sm transition">Buscar</button>
-                </form>
-                <div id="resultado-med" class="text-xs bg-slate-50 p-2 rounded"></div>
-            </section>
-
-            <!-- Tarjeta 2: Solicitudes (FIFO) -->
-            <section id="sec-solicitudes" class="bg-white shadow rounded-xl p-5 space-y-4">
-                <h2 class="text-lg font-semibold text-blue-600 border-b pb-2">Solicitudes (FIFO)</h2>
-                <form id="form-solicitud-encolar" class="space-y-2">
-                    <input id="input-sol-id" type="text" placeholder="ID Solicitud (ej. S1)" required class="w-full border rounded p-2 text-sm">
-                    <input id="input-sol-sede" type="text" placeholder="Sede (ej. A)" required class="w-full border rounded p-2 text-sm">
-                    <input id="input-sol-med" type="text" placeholder="Medicamento (ej. M1)" required class="w-full border rounded p-2 text-sm">
-                    <input id="input-sol-cant" type="number" min="1" placeholder="Cantidad" required class="w-full border rounded p-2 text-sm">
-                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 rounded text-sm transition">Encolar Solicitud</button>
-                </form>
-                <button id="btn-solicitud-atender" type="button" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 rounded text-sm transition">Atender Siguiente (FIFO)</button>
-                <div id="resultado-solicitud" class="text-xs bg-slate-50 p-2 rounded"></div>
-            </section>
-
-            <!-- Tarjeta 3: Red de Sedes -->
-            <section id="sec-red" class="bg-white shadow rounded-xl p-5 space-y-4">
-                <h2 class="text-lg font-semibold text-blue-600 border-b pb-2">Red de Sedes</h2>
-                <div class="space-y-2">
-                    <input id="input-red-origen" type="text" placeholder="Sede origen (ej. A)" class="w-full border rounded p-2 text-sm">
-                    <div class="flex gap-2">
-                        <button id="btn-red-bfs" type="button" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1.5 rounded text-xs transition">BFS</button>
-                        <button id="btn-red-dfs" type="button" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1.5 rounded text-xs transition">DFS</button>
-                    </div>
-                    <div id="resultado-red-recorrido" class="text-xs bg-slate-50 p-2 rounded"></div>
+                <div>
+                    <span class="sobrelinea">GRUPO 07</span>
+                    <h1>Control de inventario y farmacias</h1>
+                    <p>Gestión de medicamentos, lotes y solicitudes entre sedes.</p>
                 </div>
-                <form id="form-red-bloquear" class="space-y-2 pt-2 border-t">
-                    <div class="flex gap-2">
-                        <input id="input-red-bloq-a" type="text" placeholder="Sede A" required class="w-1/2 border rounded p-2 text-sm">
-                        <input id="input-red-bloq-b" type="text" placeholder="Sede B" required class="w-1/2 border rounded p-2 text-sm">
-                    </div>
-                    <button type="submit" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-medium py-1.5 rounded text-xs transition">Bloquear Enlace</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="contenedor">
+
+        <nav class="navegacion" aria-label="Secciones del inventario">
+            <a href="#sec-catalogo">Medicamentos</a>
+            <a href="#sec-solicitudes">Solicitudes</a>
+            <a href="#sec-red">Red de sedes</a>
+            <a href="#sec-lotes">Lotes</a>
+            <a href="#sec-vencimientos">Vencimientos</a>
+            <a href="#sec-movimientos">Stock y movimientos</a>
+        </nav>
+
+        <div id="panel-mensajes" class="mensaje mensaje-info" role="status" aria-live="polite">
+            Consultando inventario…
+        </div>
+
+        <div class="titulo-seccion">
+            <h2>Operaciones generales</h2>
+            <p>Registra y consulta la información de la red de farmacias.</p>
+        </div>
+
+        <div class="grid-general">
+
+            <!-- Catálogo de medicamentos -->
+
+            <section id="sec-catalogo" class="tarjeta">
+
+                <div class="titulo-tarjeta">
+                    <h3>Catálogo de medicamentos</h3>
+                    <span class="tad">Hash</span>
+                </div>
+
+                <form id="form-med-alta">
+
+                    <label for="input-med-id">ID del medicamento</label>
+                    <input id="input-med-id" type="text" placeholder="Ej. M014" maxlength="64" required>
+
+                    <label for="input-med-nombre">Denominación</label>
+                    <input id="input-med-nombre" type="text" placeholder="Nombre del medicamento" maxlength="255" required>
+
+                    <button type="submit">Registrar medicamento</button>
+
                 </form>
-                <button id="btn-red-aisladas" type="button" class="w-full bg-slate-600 hover:bg-slate-700 text-white font-medium py-1.5 rounded text-xs transition">Listar Sedes Aisladas</button>
-                <div id="resultado-red-aisladas" class="text-xs bg-slate-50 p-2 rounded"></div>
+
+                <form id="form-med-buscar" class="separador">
+
+                    <label for="input-med-buscar-id">Buscar por ID</label>
+                    <input id="input-med-buscar-id" type="text" placeholder="Ej. M001" required>
+
+                    <button type="submit" class="secundario">Buscar</button>
+
+                </form>
+
+                <div id="resultado-med" class="resultado" aria-live="polite"></div>
+
+            </section>
+
+
+            <!-- Solicitudes FIFO -->
+
+            <section id="sec-solicitudes" class="tarjeta">
+
+                <div class="titulo-tarjeta">
+                    <h3>Solicitudes</h3>
+                    <span class="tad">FIFO</span>
+                </div>
+
+                <p class="descripcion">Atención según el orden de llegada.</p>
+
+                <form id="form-solicitud-encolar">
+
+                    <label for="input-sol-id">ID de solicitud</label>
+                    <input id="input-sol-id" type="text" placeholder="Ej. S0017" maxlength="64" required>
+
+                    <div class="campos-dos">
+
+                        <div>
+                            <label for="input-sol-sede">Sede</label>
+                            <input id="input-sol-sede" type="text" placeholder="Ej. A" required>
+                        </div>
+
+                        <div>
+                            <label for="input-sol-cant">Cantidad</label>
+                            <input id="input-sol-cant" type="number" min="1" step="1" placeholder="Ej. 5" required>
+                        </div>
+
+                    </div>
+
+                    <label for="input-sol-med">Medicamento</label>
+                    <input id="input-sol-med" type="text" placeholder="Ej. M001" required>
+
+                    <button type="submit">Encolar solicitud</button>
+
+                </form>
+
+                <button id="btn-solicitud-atender" type="button" class="secundario ancho">
+                    Atender siguiente (FIFO)
+                </button>
+
+                <div id="resultado-solicitud" class="resultado" aria-live="polite"></div>
+
+            </section>
+
+
+            <!-- Red de sedes -->
+
+            <section id="sec-red" class="tarjeta">
+
+                <div class="titulo-tarjeta">
+                    <h3>Red de sedes</h3>
+                    <span class="tad">Grafo</span>
+                </div>
+
+                <!-- Registro de sedes -->
+
+                <h3>Registrar sede</h3>
+
+                <form id="form-sede-alta">
+
+                    <label for="input-sede-id">ID de la nueva sede</label>
+                    <input id="input-sede-id" type="text" placeholder="Ej. F" maxlength="64" required>
+
+                    <button type="submit">Registrar sede</button>
+
+                </form>
+
+                <div id="resultado-sede" class="resultado" aria-live="polite"></div>
+
+
+                <!-- Gestión de conexiones -->
+
+                <div class="separador">
+
+                    <h3>Conectar sedes</h3>
+
+                    <form id="form-red-conectar">
+
+                        <div class="campos-dos">
+
+                            <div>
+                                <label for="input-red-con-a">Sede de origen</label>
+                                <input id="input-red-con-a" type="text" placeholder="Ej. A" maxlength="64" required>
+                            </div>
+
+                            <div>
+                                <label for="input-red-con-b">Sede de destino</label>
+                                <input id="input-red-con-b" type="text" placeholder="Ej. B" maxlength="64" required>
+                            </div>
+
+                        </div>
+
+                        <button type="submit">Conectar sedes</button>
+
+                    </form>
+
+                    <div id="resultado-conexion" class="resultado" aria-live="polite"></div>
+
+                    <p class="descripcion">
+                        Permite crear conexiones o recuperar enlaces bloqueados.
+                    </p>
+
+                </div>
+
+
+                <!-- Recorridos BFS y DFS -->
+
+                <div class="separador">
+
+                    <h3>Recorrido de la red</h3>
+
+                    <p class="descripcion">
+                        Consulta las sedes alcanzables desde un punto de origen.
+                    </p>
+
+                    <form onsubmit="return false;">
+
+                        <label for="input-red-origen">Sede de origen</label>
+                        <input id="input-red-origen" type="text" placeholder="Ej. A">
+
+                        <div class="campos-dos botones">
+                            <button id="btn-red-bfs" type="button">BFS</button>
+                            <button id="btn-red-dfs" type="button">DFS</button>
+                        </div>
+
+                    </form>
+
+                    <div id="resultado-red-recorrido" class="resultado" aria-live="polite"></div>
+
+                </div>
+
+
+                <!-- Bloqueo de conexiones -->
+
+                <div class="separador">
+
+                    <h3>Bloquear enlace</h3>
+
+                    <form id="form-red-bloquear">
+
+                        <div class="campos-dos">
+
+                            <div>
+                                <label for="input-red-bloq-a">Sede A</label>
+                                <input id="input-red-bloq-a" type="text" placeholder="Ej. C" required>
+                            </div>
+
+                            <div>
+                                <label for="input-red-bloq-b">Sede B</label>
+                                <input id="input-red-bloq-b" type="text" placeholder="Ej. D" required>
+                            </div>
+
+                        </div>
+
+                        <button type="submit" class="bloqueo">Bloquear enlace</button>
+
+                    </form>
+
+                </div>
+
+
+                <!-- Sedes aisladas -->
+
+                <div class="separador">
+
+                    <h3>Sedes aisladas</h3>
+
+                    <p class="descripcion">
+                        Identifica las farmacias que no tienen conexiones activas.
+                    </p>
+
+                    <button id="btn-red-aisladas" type="button" class="secundario ancho botones">
+                        Listar sedes aisladas
+                    </button>
+
+                    <div id="resultado-red-aisladas" class="resultado" aria-live="polite"></div>
+
+                </div>
+
             </section>
 
         </div>
 
-        <!-- Secciones Anchas (Lotes, Heap y Movimientos) -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-            <!-- Lotes por Vencimiento (AVL) -->
-            <section id="sec-lotes" class="bg-white shadow rounded-xl p-5 space-y-4 lg:col-span-2" aria-labelledby="titulo-lotes">
-                <h2 id="titulo-lotes" class="text-lg font-semibold text-blue-600 border-b pb-2">Lotes por Vencimiento (Orden AVL)</h2>
-                <form id="form-lote-alta" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                    <label class="text-xs text-slate-600">ID Lote <input name="id_lote" type="text" maxlength="64" required class="w-full border rounded p-1.5 mt-1"></label>
-                    <label class="text-xs text-slate-600">Medicamento <input name="id_medicamento" type="text" maxlength="64" required class="w-full border rounded p-1.5 mt-1"></label>
-                    <label class="text-xs text-slate-600">Sede <input name="sede" type="text" maxlength="64" required class="w-full border rounded p-1.5 mt-1"></label>
-                    <label class="text-xs text-slate-600">Vencimiento <input name="vencimiento" type="date" required class="w-full border rounded p-1.5 mt-1"></label>
-                    <label class="text-xs text-slate-600">Cantidad <input name="cantidad" type="number" min="0" step="1" required class="w-full border rounded p-1.5 mt-1"></label>
-                    <div class="flex items-end">
-                        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 rounded text-sm transition">Registrar lote</button>
-                    </div>
-                </form>
-                <div class="flex justify-between items-center pt-2">
-                    <button id="btn-lotes-listar" type="button" class="bg-slate-700 hover:bg-slate-800 text-white font-medium px-4 py-1.5 rounded text-xs transition">Actualizar listado</button>
-                    <p id="estado-lotes" role="status" aria-live="polite" class="text-xs text-slate-500">Consulta los lotes registrados.</p>
+        <!-- Control de lotes -->
+
+        <div class="titulo-seccion">
+            <h2>Control de lotes</h2>
+            <p>Consulta el inventario por vencimiento y disponibilidad.</p>
+        </div>
+
+        <div class="grid-lotes">
+
+            <!-- Árbol AVL -->
+
+            <section id="sec-lotes" class="tarjeta" aria-labelledby="titulo-lotes">
+
+                <div class="titulo-tarjeta">
+                    <h3 id="titulo-lotes">Lotes por vencimiento</h3>
+                    <span class="tad">AVL</span>
                 </div>
-                <div class="overflow-x-auto max-h-60 border rounded">
-                    <table class="w-full text-left text-xs">
-                        <thead class="bg-slate-100 border-b">
-                            <tr><th class="p-2">ID</th><th class="p-2">Medicamento</th><th class="p-2">Sede</th><th class="p-2">Vencimiento</th><th class="p-2">Cantidad</th><th class="p-2">Estado</th></tr>
+
+                <h3>Registrar nuevo lote</h3>
+
+                <form id="form-lote-alta" class="form-lotes">
+
+                    <label>
+                        ID lote
+                        <input name="id_lote" type="text" placeholder="Ej. L0041" maxlength="64" required>
+                    </label>
+
+                    <label>
+                        Medicamento
+                        <input name="id_medicamento" type="text" placeholder="Ej. M001" maxlength="64" required>
+                    </label>
+
+                    <label>
+                        Sede
+                        <input name="sede" type="text" placeholder="Ej. A" maxlength="64" required>
+                    </label>
+
+                    <label>
+                        Vencimiento
+                        <input name="vencimiento" type="date" required>
+                    </label>
+
+                    <label>
+                        Cantidad
+                        <input name="cantidad" type="number" min="0" step="1" placeholder="0" required>
+                    </label>
+
+                    <button type="submit">Registrar lote</button>
+
+                </form>
+
+
+                <!-- Listado de lotes -->
+
+                <div class="barra-tabla">
+
+                    <button id="btn-lotes-listar" type="button" class="secundario">
+                        Actualizar listado
+                    </button>
+
+                    <p id="estado-lotes" role="status" aria-live="polite">
+                        Consulta los lotes registrados.
+                    </p>
+
+                </div>
+
+                <div class="tabla-contenedor" tabindex="0" role="region" aria-label="Listado de lotes">
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">ID</th>
+                                <th scope="col">Medicamento</th>
+                                <th scope="col">Sede</th>
+                                <th scope="col">Vencimiento</th>
+                                <th scope="col">Cantidad</th>
+                                <th scope="col">Estado</th>
+                            </tr>
                         </thead>
-                        <tbody id="tabla-lotes" class="divide-y"></tbody>
+
+                        <tbody id="tabla-lotes"></tbody>
+
                     </table>
+
                 </div>
+
+
+                <!-- Activación y desactivación de lotes -->
+
+                <div class="separador">
+
+                    <div class="titulo-tarjeta">
+                        <h3>Cambiar estado del lote</h3>
+                        <span class="tad">AVL / Heap</span>
+                    </div>
+
+                    <p class="descripcion">
+                        Activa o desactiva un lote sin eliminar su registro del inventario.
+                    </p>
+
+                    <form id="form-lote-estado">
+
+                        <label for="input-estado-lote">ID del lote</label>
+                        <input id="input-estado-lote" type="text" placeholder="Ej. L0009" maxlength="64" required>
+
+                        <div class="campos-dos">
+
+                            <button type="submit" value="activar">
+                                Activar lote
+                            </button>
+
+                            <button type="submit" value="desactivar" class="bloqueo">
+                                Desactivar lote
+                            </button>
+
+                        </div>
+
+                    </form>
+
+                    <div id="resultado-estado-lote" class="resultado" aria-live="polite"></div>
+
+                </div>
+
             </section>
 
-            <!-- Próximo Vencimiento (Heap) -->
-            <section id="sec-vencimientos" class="bg-white shadow rounded-xl p-5 space-y-4" aria-labelledby="titulo-vencimientos">
-                <h2 id="titulo-vencimientos" class="text-lg font-semibold text-blue-600 border-b pb-2">Próximo Vencimiento (Min-Heap)</h2>
-                <p class="text-xs text-slate-500">Selecciona el lote activo con saldo que vence primero.</p>
-                <button id="btn-lote-proximo" type="button" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-medium py-2 rounded text-sm transition">Consultar próximo lote</button>
-                <p id="estado-proximo" class="text-xs text-slate-500 italic" role="status" aria-live="polite">Consultando inventario…</p>
-                <dl id="detalle-proximo" class="space-y-1 text-xs bg-teal-50 border border-teal-100 p-3 rounded" hidden>
-                    <div class="flex justify-between"><dt class="font-semibold">Lote:</dt><dd id="proximo-id"></dd></div>
-                    <div class="flex justify-between"><dt class="font-semibold">Medicamento:</dt><dd id="proximo-medicamento"></dd></div>
-                    <div class="flex justify-between"><dt class="font-semibold">Sede:</dt><dd id="proximo-sede"></dd></div>
-                    <div class="flex justify-between"><dt class="font-semibold">Vencimiento:</dt><dd id="proximo-fecha"></dd></div>
-                    <div class="flex justify-between"><dt class="font-semibold">Disponibles:</dt><dd id="proximo-cantidad"></dd></div>
+
+            <!-- Min-Heap de vencimientos -->
+
+            <section id="sec-vencimientos" class="tarjeta" aria-labelledby="titulo-vencimientos">
+
+                <div class="titulo-tarjeta">
+                    <h3 id="titulo-vencimientos">Próximo vencimiento</h3>
+                    <span class="tad">Min-Heap</span>
+                </div>
+
+                <p class="descripcion">
+                    Selecciona el lote activo con saldo que vence primero.
+                </p>
+
+                <button id="btn-lote-proximo" type="button" class="ancho">
+                    Consultar próximo lote
+                </button>
+
+                <p id="estado-proximo" class="estado-seccion" role="status" aria-live="polite">
+                    Consultando inventario…
+                </p>
+
+                <dl id="detalle-proximo" class="detalle-lote" hidden>
+
+                    <div>
+                        <dt>Lote</dt>
+                        <dd id="proximo-id"></dd>
+                    </div>
+
+                    <div>
+                        <dt>Medicamento</dt>
+                        <dd id="proximo-medicamento"></dd>
+                    </div>
+
+                    <div>
+                        <dt>Sede</dt>
+                        <dd id="proximo-sede"></dd>
+                    </div>
+
+                    <div>
+                        <dt>Vencimiento</dt>
+                        <dd id="proximo-fecha"></dd>
+                    </div>
+
+                    <div>
+                        <dt>Disponibles</dt>
+                        <dd id="proximo-cantidad"></dd>
+                    </div>
+
                 </dl>
+
             </section>
 
         </div>
 
-        <!-- Sección Final: Movimientos, Stock, Alertas y Exportación -->
-        <section id="sec-movimientos" class="bg-white shadow rounded-xl p-6 space-y-6" aria-labelledby="titulo-movimientos">
-            <h2 id="titulo-movimientos" class="text-xl font-bold text-slate-900 border-b pb-3">Gestión de Stock, Movimientos y Alertas</h2>
-            
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <!-- Movimiento -->
-                <form id="form-movimiento" class="space-y-3 bg-slate-50 p-4 rounded-lg border">
-                    <h3 class="font-semibold text-sm text-slate-700">Registrar Movimiento</h3>
-                    <input id="input-mov-op" type="text" placeholder="ID Operación (ej. OP1)" required class="w-full border rounded p-2 text-xs">
-                    <input id="input-mov-lote" type="text" placeholder="ID Lote (ej. L1)" required class="w-full border rounded p-2 text-xs">
-                    <input id="input-mov-delta" type="number" placeholder="Delta (+/- cantidad)" required class="w-full border rounded p-2 text-xs">
-                    <button type="submit" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-medium py-1.5 rounded text-xs transition">Aplicar Movimiento</button>
-                    <div id="resultado-movimiento" class="text-xs"></div>
-                </form>
 
-                <!-- Stock -->
-                <form id="form-stock" class="space-y-3 bg-slate-50 p-4 rounded-lg border">
-                    <h3>Consultar Stock</h3>
-                    <input id="input-stock-med" type="text" placeholder="Medicamento (ej. M1)" required class="w-full border rounded p-2 text-xs">
-                    <input id="input-stock-sede" type="text" placeholder="Sede (ej. A)" required class="w-full border rounded p-2 text-xs">
-                    <button type="submit" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-medium py-1.5 rounded text-xs transition">Consultar Stock</button>
-                    <div id="resultado-stock" class="text-xs"></div>
-                </form>
+        <!-- Movimientos, stock y alertas -->
 
-                <!-- Alertas -->
-                <form id="form-alertas" class="space-y-3 bg-slate-50 p-4 rounded-lg border">
-                    <h3>Alertas de Stock</h3>
-                    <input id="input-alerta-umbral" type="number" min="0" placeholder="Umbral (ej. 5)" required class="w-full border rounded p-2 text-xs">
-                    <button type="submit" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-medium py-1.5 rounded text-xs transition">Ver Alertas</button>
-                    <div id="resultado-alertas" class="text-xs mt-2"></div>
-                </form>
+        <section id="sec-movimientos" aria-labelledby="titulo-movimientos">
+
+            <div class="titulo-seccion">
+                <h2 id="titulo-movimientos">Gestión de stock, movimientos y alertas</h2>
+                <p>Controla las entradas, salidas y necesidades de reposición.</p>
             </div>
 
-            <!-- Barra de Exportación de Resultados -->
-            <div class="flex justify-between items-center pt-4 border-t border-slate-200">
-                <span class="text-xs text-slate-500">Genera y descarga el archivo con el estado actual del inventario y lotes[cite: 3].</span>
-                <a href="/exportar" target="_blank" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-5 py-2.5 rounded-lg text-sm shadow transition flex items-center gap-2">
-                    📥 Exportar Inventario Actual (CSV)
-                </a>
+            <div class="grid-general">
+
+                <!-- Registro de movimientos -->
+
+                <form id="form-movimiento" class="tarjeta">
+
+                    <h3>Registrar movimiento</h3>
+
+                    <label for="input-mov-op">ID de operación</label>
+                    <input id="input-mov-op" type="text" placeholder="Ej. OP005" maxlength="64" required>
+
+                    <label for="input-mov-lote">ID de lote</label>
+                    <input id="input-mov-lote" type="text" placeholder="Ej. L0013" required>
+
+                    <label for="input-mov-delta">Cantidad (+ entrada / - salida)</label>
+                    <input id="input-mov-delta" type="number" step="1" placeholder="Ej. -5" required>
+
+                    <button type="submit">Aplicar movimiento</button>
+
+                    <div id="resultado-movimiento" class="resultado" aria-live="polite"></div>
+
+                </form>
+
+
+                <!-- Consulta de stock -->
+
+                <form id="form-stock" class="tarjeta">
+
+                    <h3>Consultar stock</h3>
+
+                    <label for="input-stock-med">Medicamento</label>
+                    <input id="input-stock-med" type="text" placeholder="Ej. M001" required>
+
+                    <label for="input-stock-sede">Sede</label>
+                    <input id="input-stock-sede" type="text" placeholder="Ej. A" required>
+
+                    <button type="submit">Consultar stock</button>
+
+                    <div id="resultado-stock" class="resultado resultado-stock" aria-live="polite"></div>
+
+                </form>
+
+
+                <!-- Alertas de stock -->
+
+                <form id="form-alertas" class="tarjeta">
+
+                    <h3>Alertas de stock</h3>
+
+                    <p class="descripcion">
+                        Identifica saldos iguales o inferiores al umbral.
+                    </p>
+
+                    <label for="input-alerta-umbral">Umbral de reposición</label>
+                    <input id="input-alerta-umbral" type="number" min="0" step="1" placeholder="Ej. 5" required>
+
+                    <button type="submit">Ver alertas</button>
+
+                    <div id="resultado-alertas" class="resultado" aria-live="polite"></div>
+
+                </form>
+
             </div>
+
         </section>
 
-    </div>
+
+        <!-- Exportación CSV -->
+
+        <div class="exportacion tarjeta">
+
+            <div>
+                <h3>Reporte de inventario</h3>
+                <p>Descarga el estado actual de los lotes en formato CSV.</p>
+            </div>
+
+            <a href="/exportar" class="boton-exportar">
+                Exportar inventario (CSV)
+            </a>
+
+        </div>
+
+        <footer>
+            Grupo 07 · Estructura de Datos Orientada a Objetos
+        </footer>
+
+    </main>
 
 </body>
 </html>

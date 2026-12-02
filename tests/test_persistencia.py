@@ -90,7 +90,7 @@ class TestTransacciones(unittest.TestCase):
 # CONFIGURACIÓN AUTOMÁTICA PARA EVITAR EL "SKIPPED" EN TERMINALES NUEVAS
 # ---------------------------------------------------------------------------
 TEST_DB_DEFAULT = os.getenv('FARMACIAS_TEST_DB', 'control_inventario_farmacias_test')
-TEST_PASS_DEFAULT = os.getenv('FARMACIAS_DB_PASSWORD', 'admin1')
+TEST_PASS_DEFAULT = os.getenv('FARMACIAS_DB_PASSWORD', 'admin')
 
 
 @unittest.skipUnless(TEST_DB_DEFAULT,

@@ -1,0 +1,21 @@
+{
+  "experimento": "EXP-01",
+  "fecha_utc": "2026-12-02T09:00:50.594400+00:00",
+  "python": "3.14.7",
+  "equipo": "Windows-11-10.0.26300-SP0",
+  "procesador": "AMD64 Family 25 Model 117 Stepping 2, AuthenticAMD",
+  "semilla": 7,
+  "tamanos": [
+    100,
+    1000,
+    10000
+  ],
+  "repeticiones": 10,
+  "consultas_por_repeticion": 1000,
+  "protocolo_completo": true,
+  "distribucion": "50% consultas existentes y 50% inexistentes",
+  "hipotesis": "Hash O(1) esperado; búsqueda secuencial O(n)",
+  "medicion": "perf_counter y tracemalloc en pasadas separadas",
+  "memoria": "Pico adicional de construcción y búsqueda",
+  "condicion": "Construcción fuera del cronometraje; sin SQL ni red"
+}

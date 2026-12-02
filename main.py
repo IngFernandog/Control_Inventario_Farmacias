@@ -8,7 +8,7 @@ from flask import Flask
 from src.persistencia import PersistenciaMySQL
 from src.gestor import GestorInventario
 from src.rutas import registrar_rutas
-from src.datos import DatosIniciales  # <- Importado para la carga automática de datos
+from src.datos import leer_datos
 
 
 def crear_app() -> Flask:
@@ -21,7 +21,7 @@ def crear_app() -> Flask:
     repo = PersistenciaMySQL(
         host="127.0.0.1",
         usuario="root",
-        password="admin1",
+        password="admin",
         puerto=3306,
         base_datos="control_inventario_farmacias"
     )
@@ -32,8 +32,8 @@ def crear_app() -> Flask:
         
         # Carga automática de los archivos de datos (CSV) al arrancar el servidor
         try:
-            datos_iniciales = DatosIniciales.desde_carpeta("datos")
-            repo.importar_datos(datos_iniciales)
+            datos_iniciales = leer_datos("datos")
+            gestor.importar_datos(datos_iniciales)
             print("[INFO] Datos iniciales cargados automáticamente con éxito.")
         except Exception as ex:
             print(f"[AVISO] Los datos ya estaban cargados o la carpeta no requirió importación: {ex}")
