@@ -68,7 +68,7 @@ class HeapVencimientos:
 
     def _bajar(self, padre: int) -> None:
         while 2 * padre + 1 < len(self._datos):
-            menor = 2 * padre + 1
+            menor = 2 * padre + 1 #hijo izquierdo (candidato)
             derecho = menor + 1
             if derecho < len(self._datos) and self._datos[derecho] < self._datos[menor]:
                 menor = derecho

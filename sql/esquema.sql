@@ -6,8 +6,9 @@
 -- ============================================================
 
 CREATE DATABASE IF NOT EXISTS control_inventario_farmacias
-    CHARACTER SET utf8mb4
-    COLLATE utf8mb4_unicode_ci;
+    CHARACTER SET utf8mb4 --permite caracteres unicode
+    --Definir reglas de comparacion, acepta caracteres unicode y no distigue mayusculas y minusculas
+    COLLATE utf8mb4_unicode_ci; 
 
 USE control_inventario_farmacias;
 
@@ -16,8 +17,8 @@ USE control_inventario_farmacias;
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS medicamentos (
-    id_medicamento VARCHAR(64) NOT NULL,
-    denominacion VARCHAR(255) NOT NULL,
+    id_medicamento VARCHAR(64) NOT NULL, --identificador unico--
+    denominacion VARCHAR(255) NOT NULL, 
 
     PRIMARY KEY (id_medicamento),
 
@@ -46,7 +47,7 @@ CREATE TABLE IF NOT EXISTS lotes (
     vencimiento DATE NOT NULL,
     cantidad INT NOT NULL,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
-    secuencia_alta BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    secuencia_alta BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, -- numeros z+ grandes
 
     PRIMARY KEY (id_lote),
     UNIQUE KEY uq_lote_secuencia (secuencia_alta),

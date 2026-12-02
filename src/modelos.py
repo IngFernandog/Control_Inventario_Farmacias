@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 
 
-def _texto(valor: str, campo: str) -> str:
+def _texto(valor: str, campo: str) -> str: #Validar cadena de texto no vacia
     if not isinstance(valor, str):
         raise TypeError(f"{campo} debe ser texto")
     if not valor.strip():
@@ -16,7 +16,7 @@ def _texto(valor: str, campo: str) -> str:
     return valor.strip()
 
 
-def _entero(valor: int, campo: str, minimo: int = 0) -> int:
+def _entero(valor: int, campo: str, minimo: int = 0) -> int: #validar entrada numero entero
     if type(valor) is not int:
         raise TypeError(f"{campo} debe ser un entero")
     if valor < minimo:
@@ -105,10 +105,10 @@ class Lote:
 
 @dataclass(frozen=True)
 class Movimiento:
-    """Operación aplicada; los intentos rechazados se registran en el gestor."""
+    """Representa una operación de inventario ya aplicada. Es inmutable: funciona como un registro de lo ocurrido."""
 
     id_op: str
-    id_lote: str
+    id_lote: str 
     delta: int
     saldo_anterior: int
     saldo_posterior: int
@@ -128,6 +128,7 @@ class Movimiento:
 
 @dataclass(frozen=True)
 class Solicitud:
+    """Representa una solicitud de una sede, immutable para conservar los campos de la solicitud"""
     id: str
     sede: str
     medicamento: str

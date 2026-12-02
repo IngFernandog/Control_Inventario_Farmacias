@@ -5,7 +5,7 @@ from datetime import date
 
 from .modelos import Lote, _texto
 
-ClaveLote = tuple[date, str]
+ClaveLote = tuple[date, str] #fecha vencimiento, id_Lote
 
 
 def validar_clave(clave: ClaveLote) -> ClaveLote:
@@ -50,23 +50,22 @@ class ArbolLotes:
         return self._altura(nodo.izquierdo) - self._altura(nodo.derecho)
 
     def _rotar_derecha(self, nodo: NodoAVL) -> NodoAVL:
+        if nodo is None or nodo.izquierdo is None :
+            raise ValueError ("No hay hijo izquierdo, no es posible rotar a la derecha")
         nueva_raiz = nodo.izquierdo
-        assert nueva_raiz is not None
         nodo.izquierdo = nueva_raiz.derecho
         nueva_raiz.derecho = nodo
+        
         self._actualizar_altura(nodo)
         self._actualizar_altura(nueva_raiz)
         return nueva_raiz
-
+    
     def _rotar_izquierda(self, nodo: NodoAVL) -> NodoAVL:
+        if nodo is None or nodo.derecho is None:
+            raise ValueError ("No hay hijo derecho, no es posible rotar")
         nueva_raiz = nodo.derecho
-        assert nueva_raiz is not None
         nodo.derecho = nueva_raiz.izquierdo
         nueva_raiz.izquierdo = nodo
-        self._actualizar_altura(nodo)
-        self._actualizar_altura(nueva_raiz)
-        return nueva_raiz
-
     def insertar(self, lote: Lote) -> None:
         if not isinstance(lote, Lote):
             raise TypeError("insertar espera un Lote")
@@ -85,12 +84,14 @@ class ArbolLotes:
         self._actualizar_altura(nodo)
         balance = self._balance(nodo)
         if balance > 1:
-            assert nodo.izquierdo is not None
+            if nodo.izquierdo is None: #defensivo porque si balance es >1, izquierdo existe
+                raise ValueError ("Valor izquierdo None")
             if self._balance(nodo.izquierdo) < 0:
                 nodo.izquierdo = self._rotar_izquierda(nodo.izquierdo)
             return self._rotar_derecha(nodo)
-        if balance < -1:
-            assert nodo.derecho is not None
+        if balance < -1: 
+            if nodo.derecho is None: #defensivo porque si balance es < -1, derecho existe
+                raise ValueError ("Valor derecho None")
             if self._balance(nodo.derecho) > 0:
                 nodo.derecho = self._rotar_derecha(nodo.derecho)
             return self._rotar_izquierda(nodo)
