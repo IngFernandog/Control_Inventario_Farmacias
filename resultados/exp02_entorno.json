@@ -1,9 +1,9 @@
 {
   "experimento": "EXP-02",
-  "fecha_utc": "2026-11-30T16:50:52.691409+00:00",
-  "python": "3.13.5",
+  "fecha_utc": "2026-12-02T09:15:39.440323+00:00",
+  "python": "3.14.7",
   "equipo": "Windows-11-10.0.26300-SP0",
-  "procesador": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "procesador": "AMD64 Family 25 Model 117 Stepping 2, AuthenticAMD",
   "semilla": 7,
   "tamanos": [
     100,
@@ -22,17 +22,13 @@
   "memoria": "Heap: pico de construcción del índice y consulta, con Lote preexistentes. Barrido: asignación adicional de la consulta sobre una lista preexistente.",
   "condicion": "Lotes y estados restaurados en cada repetición; el orden de variantes y escenarios se alterna con la semilla.",
   "comparabilidad_exp03": {
-    "comparable": false,
+    "comparable": true,
     "claves_comparadas": [
       "python",
       "equipo",
       "procesador"
     ],
-    "diferencias": [
-      "python",
-      "equipo",
-      "procesador"
-    ],
-    "nota": "El entorno registrado para EXP-03 difiere del de EXP-02 (python: EXP-03='3.13.17', EXP-02='3.13.5'; equipo: EXP-03='Windows-11-10.0.26200-SP0', EXP-02='Windows-11-10.0.26300-SP0'; procesador: EXP-03='Intel64 Family 6 Model 142 Stepping 12, GenuineIntel', EXP-02='Intel64 Family 6 Model 186 Stepping 3, GenuineIntel'). No compares sus tiempos entre experimentos sin repetirlos en un mismo entorno."
+    "diferencias": [],
+    "nota": "El registro de EXP-03 coincide en Python, sistema y procesador."
   }
 }

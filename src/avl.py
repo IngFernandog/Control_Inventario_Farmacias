@@ -66,6 +66,10 @@ class ArbolLotes:
         nueva_raiz = nodo.derecho
         nodo.derecho = nueva_raiz.izquierdo
         nueva_raiz.izquierdo = nodo
+        self._actualizar_altura(nodo)
+        self._actualizar_altura(nueva_raiz)
+        return nueva_raiz
+
     def insertar(self, lote: Lote) -> None:
         if not isinstance(lote, Lote):
             raise TypeError("insertar espera un Lote")
