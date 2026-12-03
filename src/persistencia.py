@@ -3,6 +3,7 @@
 El gestor publica los cambios en memoria después de confirmar cada escritura.
 No se comparten conexiones entre peticiones y no se construyen índices aquí.
 """
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, TypedDict
@@ -50,15 +51,19 @@ def _movimiento(fila: dict[str, Any]) -> Movimiento:
 
 class PersistenciaMySQL:
     def __init__(self, host: str = 'localhost', usuario: str = 'root',
-                 password: str = '', puerto: int = 3306,
-                 base_datos: str = 'control_inventario_farmacias') -> None:
+                 password: str | None = None, puerto: int = 3306,
+                 base_datos: str | None = None) -> None:
         self.host = _texto(host, 'host')
         self.usuario = _texto(usuario, 'usuario')
-        self.password = password
+        # Por defecto usa 'admin1' o la variable de entorno si existe
+        self.password = password or os.getenv("FARMACIAS_DB_PASSWORD", "admin1")
         if type(puerto) is not int or not 1 <= puerto <= 65535:
             raise ValueError('El puerto debe estar entre 1 y 65535')
         self.puerto = puerto
-        self.base_datos = _texto(base_datos, 'base_datos')
+        
+        # Soporta base de datos normal o la de pruebas (terminada en _test) automáticamente
+        db_default = os.getenv("FARMACIAS_TEST_DB") or os.getenv("FARMACIAS_DB", "control_inventario_farmacias")
+        self.base_datos = _texto(base_datos or db_default, 'base_datos')
 
     def conectar(self) -> Connection:
         return pymysql.connect(host=self.host, user=self.usuario,
@@ -285,7 +290,6 @@ class PersistenciaMySQL:
         cantidades = {}
 
         def insertar_faltantes(cursor, tabla, columnas, claves, filas):
-            # Tabla y columnas provienen de las constantes de este método.
             condicion = " AND ".join(f"{campo}=%s" for campo in claves)
             consulta = f"SELECT 1 FROM {tabla} WHERE {condicion} FOR UPDATE"
             valores = ", ".join(["%s"] * len(columnas))

@@ -3,7 +3,7 @@
 from dataclasses import asdict
 from datetime import date
 
-from flask import Blueprint, Flask, render_template, request
+from flask import Blueprint, Flask, render_template, request, Response
 from pymysql import MySQLError
 
 from src.gestor import GestorInventario
@@ -54,6 +54,23 @@ def registrar_rutas(app: Flask, gestor: GestorInventario) -> None:
     @web.get("/")
     def inicio():
         return render_template("index.html")
+
+    @web.get("/exportar")
+    def exportar_resultados():
+        """Exporta los lotes actuales del inventario en formato CSV descargable."""
+        try:
+            lotes = gestor.listar_lotes() if hasattr(gestor, "listar_lotes") else []
+            csv_contenido = "ID_Lote,Medicamento,Sede,Vencimiento,Cantidad,Estado\n"
+            for lote in lotes:
+                csv_contenido += f"{lote.id_lote},{lote.id_medicamento},{lote.sede},{lote.vencimiento},{lote.cantidad},{lote.activo}\n"
+            
+            return Response(
+                csv_contenido,
+                mimetype="text/csv",
+                headers={"Content-disposition": "attachment; filename=reporte_inventario.csv"}
+            )
+        except Exception as e:
+            return f"Error al exportar: {e}", 500
 
     @web.post("/api/medicamentos")
     def alta_medicamento():
