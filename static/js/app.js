@@ -147,8 +147,21 @@ action("buscarLoteBtn",async()=>{
     result.textContent = "";
     const id = value("buscarLote");
     const {lote} = await api("lotes/buscar/"+encodeURIComponent(id));
-    result.textContent = lote.id_lote+" · "+lote.id_medicamento+" · Sede "+lote.sede+
-        " · Vence "+lote.vencimiento+" · "+lote.cantidad+" u. · "+(lote.activo?"Activo":"Inactivo");
+    const campos = [
+        ["ID del lote", lote.id_lote],
+        ["Medicamento", lote.id_medicamento],
+        ["Sede", lote.sede],
+        ["Vencimiento", lote.vencimiento],
+        ["Cantidad", lote.cantidad + " u."],
+        ["Estado", lote.activo ? "Activo" : "Inactivo"]
+    ];
+    const ficha = document.createDocumentFragment();
+    for (const [etiqueta, valor] of campos) {
+        const campo = element("div");
+        campo.append(element("dt", etiqueta), element("dd", valor));
+        ficha.append(campo);
+    }
+    result.replaceChildren(ficha);
 });
 action("addLote",()=>change("lotes",{id_lote:value("lid"),id_medicamento:value("lmed"),sede:value("lsed"),vencimiento:value("lven"),cantidad:number("lcan")},"Lote registrado."));
 action("nextBtn",async()=>next("r1",(await api("lotes/proximo")).lote));
