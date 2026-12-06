@@ -1,850 +1,182 @@
-/**
- * Comunicación común con Flask y manejadores de vistas.
- * Responsable: Marciano
- */
-
-// Utilidad común de mensajes y HTTP
-
-function mostrarEstado(texto, tipo = "info") {
-    const panel = document.getElementById("panel-mensajes");
-    if (!panel) return;
-
-    panel.textContent = texto;
-    panel.className = `mensaje mensaje-${tipo}`;
+"use strict";
+const byId = id => document.getElementById(id);
+const value = id => {
+    const field = byId(id);
+    if (!field.value.trim() || !field.checkValidity()) {
+        field.focus();
+        throw new Error("Revisa el campo " + field.labels[0].textContent + ".");
+    }
+    return field.value.trim();
+};
+function number(id) {
+    const n = Number(value(id));
+    if (!Number.isSafeInteger(n)) throw new Error("Ingresa una cantidad entera.");
+    return n;
 }
-
-async function apiFetch(url, metodo = "GET", cuerpo = null) {
-    const opciones = {
-        method: metodo,
-        headers: { "Content-Type": "application/json" },
+let timer;
+function notify(message) {
+    const panel = byId("toast");
+    panel.textContent = message;
+    panel.classList.add("on");
+    clearTimeout(timer);
+    timer = setTimeout(() => panel.classList.remove("on"), 5500);
+}
+async function api(path, method = "GET", payload) {
+    const response = await fetch("/api/" + path, {
+        method, cache: "no-store",
+        headers: payload ? {"Content-Type":"application/json"} : {},
+        body: payload ? JSON.stringify(payload) : undefined
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Error HTTP " + response.status);
+    return data;
+}
+function element(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+}
+function chips(id, items, empty) {
+    byId(id).replaceChildren(...(items.length ? items : [empty]).map(s => element("span", s, "chip")));
+}
+function table(id, rows, empty, columns) {
+    const body = byId(id);
+    body.replaceChildren();
+    if (!rows.length) {
+        const row = body.insertRow();
+        const cell = row.insertCell();
+        cell.colSpan = columns;
+        cell.textContent = empty;
+    }
+    for (const values of rows) {
+        const row = body.insertRow();
+        for (const v of values) {
+            const cell = row.insertCell();
+            if (v instanceof Node) cell.append(v);
+            else cell.textContent = v;
+        }
+    }
+}
+function next(prefix, lot) {
+    byId(prefix+"Id").textContent = lot ? lot.id_lote : "Sin lotes";
+    byId(prefix+"Info").textContent = lot ? "Vence el " + lot.vencimiento : "Sin lotes activos con saldo.";
+    const list = byId(prefix+"Dl");
+    list.replaceChildren();
+    if (!lot) return;
+    for (const [label, val] of [["Medicamento",lot.id_medicamento],["Sede",lot.sede],["Disponibles",lot.cantidad+" u."],["Estado","Activo"]]) {
+        const container = element("div");
+        container.append(element("dt",label),element("dd",val));
+        list.append(container);
+    }
+}
+function drawNetwork(sedes, enlaces, aisladas) {
+    const svg = byId("mapa");
+    svg.replaceChildren();
+    const height = Math.max(240, sedes.length*25);
+    svg.setAttribute("viewBox","0 0 640 "+height);
+    const positions = new Map(sedes.map((s,i) => {
+        const angle = 2*Math.PI*i/sedes.length;
+        return [s,[320+225*Math.cos(angle),height/2+(height/2-38)*Math.sin(angle)]];
+    }));
+    function shape(tag, attrs, text) {
+        const node = document.createElementNS("http://www.w3.org/2000/svg",tag);
+        for (const [k,v] of Object.entries(attrs)) node.setAttribute(k,v);
+        if (text != null) node.textContent = text;
+        svg.append(node);
+    }
+    for (const {origen,destino,activa} of enlaces) {
+        const [x1,y1] = positions.get(origen), [x2,y2] = positions.get(destino);
+        shape("line",{x1,y1,x2,y2,stroke:activa?"var(--mut)":"var(--bad)","stroke-width":2,"stroke-dasharray":activa?"none":"6 6"});
+    }
+    for (const [id,[x,y]] of positions) {
+        shape("circle",{cx:x,cy:y,r:24,fill:"var(--sf)",stroke:"var(--acc)","stroke-dasharray":aisladas.includes(id)?"4 4":"none"});
+        shape("text",{x,y:y+5,"text-anchor":"middle"},id);
+    }
+    chips("leyenda", [...enlaces.filter(e=>!e.activa).map(e=>"Bloqueado: "+e.origen+"–"+e.destino),...aisladas.map(s=>"Aislada: "+s)],sedes.length?"Todas las sedes tienen enlaces activos":"Sin sedes registradas");
+}
+async function refresh() {
+    const s = await api("panel");
+    table("medT",s.medicamentos.map(m=>[m.id_medicamento,m.denominacion]),"Sin medicamentos",2);
+    table("loteT",s.lotes.map(l=>[l.id_lote,l.id_medicamento,l.sede,l.vencimiento,l.cantidad,element("span",l.activo?"Activo":"Inactivo","st "+(l.activo?"a":"i"))]),"Sin lotes",6);
+    byId("lcount").textContent = s.lotes.length+" lotes";
+    const queue = byId("queue");
+    byId("pendientes").textContent = s.solicitudes.length + " pendientes";
+    queue.replaceChildren();
+    s.solicitudes.forEach((q,i)=>{
+        const card = element("div",null,"q");
+        card.append(element("small",i?"En espera":"Siguiente"),element("b",q.id),element("small","Sede "+q.sede+" · "+q.medicamento+" · "+q.cantidad+" u."));
+        queue.append(card);
+    });
+    if (!s.solicitudes.length) queue.textContent = "Sin solicitudes pendientes.";
+    [s.medicamentos.length,s.lotes.filter(l=>l.activo).length,s.solicitudes.length,s.alertas,s.aisladas.length].forEach((v,i)=>byId("k"+(i+1)).textContent=v);
+    next("r0",s.proximo);
+    next("r1",s.proximo);
+    drawNetwork(s.sedes,s.enlaces,s.aisladas);
+}
+function go(id) {
+    document.querySelectorAll("main section").forEach(s=>s.classList.toggle("on",s.id===id));
+    document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));
+    window.scrollTo(0,0);
+}
+for (const b of document.querySelectorAll("[data-t], [data-go]")) b.onclick=()=>go(b.dataset.t || b.dataset.go);
+function action(id,run) {
+    const button=byId(id);
+    button.onclick=async()=>{
+        button.disabled=true;
+        try { await run(); } catch(error) { notify(error.message); }
+        finally { button.disabled=false; }
     };
-
-    if (cuerpo !== null) {
-        opciones.body = JSON.stringify(cuerpo);
-    }
-
-    try {
-        const respuesta = await fetch(url, opciones);
-        let datos = {};
-
-        try {
-            datos = await respuesta.json();
-        } catch {
-            datos = {};
-        }
-
-        if (!respuesta.ok) {
-            const detalle = datos.error || datos.mensaje || `Error HTTP ${respuesta.status}`;
-
-            mostrarEstado(`[${respuesta.status}] ${detalle}`, "error");
-
-            return {
-                ok: false,
-                status: respuesta.status,
-                datos
-            };
-        }
-
-        return {
-            ok: true,
-            status: respuesta.status,
-            datos
-        };
-
-    } catch (err) {
-        mostrarEstado("No se pudo conectar con el servidor Flask.", "error");
-
-        return {
-            ok: false,
-            status: 0,
-            datos: { error: err.message }
-        };
-    }
 }
-
-
-// CATÁLOGO (M1)
-
-function initCatalogoM1() {
-    const formAlta = document.getElementById("form-med-alta");
-    const formBuscar = document.getElementById("form-med-buscar");
-    const salida = document.getElementById("resultado-med");
-
-    if (formAlta) {
-        formAlta.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const id_medicamento = document.getElementById("input-med-id").value.trim();
-            const denominacion = document.getElementById("input-med-nombre").value.trim();
-
-            const res = await apiFetch("/api/medicamentos", "POST", {
-                id_medicamento,
-                denominacion
-            });
-
-            if (res.ok) {
-                mostrarEstado(`Medicamento ${id_medicamento} registrado.`, "exito");
-
-                if (salida) {
-                    salida.textContent = `${res.datos.id_medicamento} - ${res.datos.denominacion}`;
-                }
-
-                formAlta.reset();
-            }
-        });
-    }
-
-    if (formBuscar) {
-        formBuscar.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const id = document.getElementById("input-med-buscar-id").value.trim();
-
-            if (!id) return;
-
-            const res = await apiFetch(
-                `/api/medicamentos/${encodeURIComponent(id)}`
-            );
-
-            if (res.ok) {
-                mostrarEstado(`Medicamento ${id} encontrado.`, "exito");
-
-                if (salida) {
-                    salida.textContent = `${res.datos.id_medicamento} - ${res.datos.denominacion}`;
-                }
-
-            } else if (salida) {
-                salida.textContent = "Sin resultados.";
-            }
-        });
-    }
+async function change(path, data, message, method="POST") {
+    const result=await api(path,method,data);
+    notify(typeof message==="function" ? message(result) : message);
+    for (const id of ["stRes","alRes","isoRes","recRes"]) byId(id).replaceChildren();
+    try { await refresh(); } catch(error) { notify("Operación procesada. Error al actualizar: "+error.message); }
 }
-
-
-// SOLICITUDES (FIFO)
-
-function initSolicitudes() {
-    const formEncolar = document.getElementById("form-solicitud-encolar");
-    const btnAtender = document.getElementById("btn-solicitud-atender");
-    const salida = document.getElementById("resultado-solicitud");
-
-    if (formEncolar) {
-        formEncolar.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const payload = {
-                id: document.getElementById("input-sol-id").value.trim(),
-                sede: document.getElementById("input-sol-sede").value.trim(),
-                medicamento: document.getElementById("input-sol-med").value.trim(),
-                cantidad: Number(document.getElementById("input-sol-cant").value)
-            };
-
-            const res = await apiFetch("/api/solicitudes", "POST", payload);
-
-            if (res.ok) {
-                mostrarEstado(`Solicitud ${payload.id} encolada.`, "exito");
-
-                if (salida) {
-                    salida.textContent = `Encolada: ${payload.id}`;
-                }
-
-                formEncolar.reset();
-            }
-        });
-    }
-
-    if (btnAtender) {
-        btnAtender.addEventListener("click", async () => {
-            btnAtender.disabled = true;
-
-            try {
-                const res = await apiFetch("/api/solicitudes/atender", "POST");
-
-                if (res.ok) {
-                    if (!res.datos.solicitud) {
-                        mostrarEstado("No hay solicitudes pendientes en la cola.", "info");
-
-                        if (salida) {
-                            salida.textContent = "Cola vacía.";
-                        }
-
-                    } else {
-                        const s = res.datos.solicitud;
-
-                        mostrarEstado(`Solicitud ${s.id} atendida (FIFO).`, "exito");
-
-                        if (salida) {
-                            salida.textContent = `Atendida: ${s.id} | Sede: ${s.sede} | Med: ${s.medicamento} (${s.cantidad})`;
-                        }
-                    }
-                }
-
-            } finally {
-                btnAtender.disabled = false;
-            }
-        });
-    }
-}
-
-
-// RED DE SEDES (BFS, DFS, BLOQUEO Y AISLADAS)
-
-function initRedSedes() {
-    const btnBfs = document.getElementById("btn-red-bfs");
-    const btnDfs = document.getElementById("btn-red-dfs");
-    const formBloquear = document.getElementById("form-red-bloquear");
-    const btnAisladas = document.getElementById("btn-red-aisladas");
-
-    const salidaRecorrido = document.getElementById("resultado-red-recorrido");
-    const salidaAisladas = document.getElementById("resultado-red-aisladas");
-
-    let ultimoRecorrido = null;
-    let aisladasConsultadas = false;
-
-    async function ejecutarRecorrido(
-        tipo,
-        sede = document.getElementById("input-red-origen").value.trim(),
-        avisar = true
-    ) {
-        if (!sede) {
-            mostrarEstado("Ingresa una sede de origen.", "error");
-            return;
-        }
-
-        const res = await apiFetch(
-            `/api/red/${tipo}/${encodeURIComponent(sede)}`
-        );
-
-        if (res.ok) {
-            const ruta = (res.datos.recorrido || []).join(" → ");
-
-            ultimoRecorrido = { tipo, sede };
-
-            if (avisar) {
-                mostrarEstado(`${tipo.toUpperCase()} desde ${sede} completado.`, "exito");
-            }
-
-            if (salidaRecorrido) {
-                salidaRecorrido.textContent = `${tipo.toUpperCase()} desde ${sede}: ${ruta}`;
-            }
-
-        } else if (salidaRecorrido) {
-            ultimoRecorrido = null;
-            salidaRecorrido.textContent = "No se pudo consultar el recorrido.";
-        }
-    }
-
-    async function consultarAisladas(avisar = true) {
-        const res = await apiFetch("/api/red/aisladas");
-
-        if (res.ok) {
-            const lista = res.datos.aisladas || [];
-
-            const texto = lista.length > 0
-                ? lista.join(", ")
-                : "Ninguna sede aislada.";
-
-            aisladasConsultadas = true;
-
-            if (avisar) {
-                mostrarEstado("Consulta de sedes aisladas actualizada.", "exito");
-            }
-
-            if (salidaAisladas) {
-                salidaAisladas.textContent = texto;
-            }
-
-        } else if (salidaAisladas) {
-            salidaAisladas.textContent = "No se pudo consultar las sedes aisladas.";
-        }
-    }
-
-    async function actualizarRed() {
-        if (ultimoRecorrido) {
-            await ejecutarRecorrido(
-                ultimoRecorrido.tipo,
-                ultimoRecorrido.sede,
-                false
-            );
-        }
-
-        if (aisladasConsultadas) {
-            await consultarAisladas(false);
-        }
-    }
-
-    if (btnBfs) {
-        btnBfs.addEventListener("click", () => ejecutarRecorrido("bfs"));
-    }
-
-    if (btnDfs) {
-        btnDfs.addEventListener("click", () => ejecutarRecorrido("dfs"));
-    }
-
-    if (btnAisladas) {
-        btnAisladas.addEventListener("click", () => consultarAisladas());
-    }
-
-    if (formBloquear) {
-        formBloquear.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const origen = document.getElementById("input-red-bloq-a").value.trim();
-            const destino = document.getElementById("input-red-bloq-b").value.trim();
-
-            const boton = formBloquear.querySelector('button[type="submit"]');
-
-            boton.disabled = true;
-
-            try {
-                const res = await apiFetch("/api/red/bloquear", "POST", {
-                    origen,
-                    destino
-                });
-
-                if (res.ok) {
-                    const msg = res.datos.bloqueado
-                        ? `Enlace ${origen} ↔ ${destino} bloqueado.`
-                        : `No existía enlace entre ${origen} y ${destino}.`;
-
-                    mostrarEstado(msg, res.datos.bloqueado ? "exito" : "info");
-
-                    formBloquear.reset();
-
-                    if (res.datos.bloqueado) {
-                        await actualizarRed();
-                    }
-                }
-
-            } finally {
-                boton.disabled = false;
-            }
-        });
-    }
-
-    // Actualización tras registrar o conectar sedes.
-
-    document.addEventListener("red:actualizada", actualizarRed);
-}
-
-
-// LOTES (Harold): listado ordenado mediante AVL.
-
-function initLotes() {
-    const form = document.getElementById("form-lote-alta");
-    const boton = document.getElementById("btn-lotes-listar");
-    const tabla = document.getElementById("tabla-lotes");
-    const estado = document.getElementById("estado-lotes");
-
-    if (!form || !boton || !tabla || !estado) return;
-
-    async function listar() {
-        boton.disabled = true;
-        estado.textContent = "Consultando lotes…";
-
-        try {
-            const res = await apiFetch("/api/lotes");
-
-            if (!res.ok) {
-                estado.textContent = "No se pudo actualizar el listado.";
-                return;
-            }
-
-            if (!res.datos || !Array.isArray(res.datos.lotes)) {
-                mostrarEstado("La respuesta del listado de lotes no es válida.", "error");
-                estado.textContent = "No se pudo actualizar el listado.";
-                return;
-            }
-
-            tabla.replaceChildren();
-
-            for (const lote of res.datos.lotes) {
-                const fila = document.createElement("tr");
-
-                const valores = [
-                    lote.id_lote,
-                    lote.id_medicamento,
-                    lote.sede,
-                    lote.vencimiento,
-                    lote.cantidad,
-                    lote.activo ? "Activo" : "Inactivo"
-                ];
-
-                for (const [indice, valor] of valores.entries()) {
-                    const celda = document.createElement("td");
-
-                    celda.textContent = String(valor);
-
-                    if (indice === 4 && lote.cantidad === 0) {
-                        celda.classList.add("cantidad-cero");
-                    }
-
-                    fila.appendChild(celda);
-                }
-
-                tabla.appendChild(fila);
-            }
-
-            estado.textContent = res.datos.lotes.length
-                ? `${res.datos.lotes.length} lotes, ordenados mediante AVL.`
-                : "No hay lotes registrados.";
-
-        } finally {
-            boton.disabled = false;
-        }
-    }
-
-    boton.addEventListener("click", listar);
-
-    document.addEventListener("lote:actualizado", listar);
-
-    void listar();
-
-    form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-
-        if (!form.reportValidity()) return;
-
-        const campos = new FormData(form);
-        const cantidad = Number(campos.get("cantidad"));
-
-        if (!Number.isSafeInteger(cantidad) || cantidad < 0) {
-            mostrarEstado("La cantidad debe ser un entero no negativo.", "error");
-            return;
-        }
-
-        const payload = {
-            id_lote: campos.get("id_lote").trim(),
-            id_medicamento: campos.get("id_medicamento").trim(),
-            sede: campos.get("sede").trim(),
-            vencimiento: campos.get("vencimiento"),
-            cantidad
-        };
-
-        const enviar = form.querySelector('button[type="submit"]');
-
-        enviar.disabled = true;
-
-        try {
-            const res = await apiFetch("/api/lotes", "POST", payload);
-
-            if (res.ok) {
-                mostrarEstado(`Lote ${payload.id_lote} registrado.`, "exito");
-
-                form.reset();
-
-                document.dispatchEvent(new Event("lote:actualizado"));
-            }
-
-        } finally {
-            enviar.disabled = false;
-        }
-    });
-}
-
-
-// VENCIMIENTOS (Inmundo): consulta mediante Min-Heap.
-
-function initVencimientos() {
-    const boton = document.getElementById("btn-lote-proximo");
-    const estado = document.getElementById("estado-proximo");
-    const detalle = document.getElementById("detalle-proximo");
-
-    if (!boton || !estado || !detalle) return;
-
-    async function consultar(avisar = true) {
-        boton.disabled = true;
-
-        estado.className = "estado-seccion";
-        estado.textContent = "Consultando el inventario…";
-
-        detalle.hidden = true;
-
-        try {
-            const res = await apiFetch("/api/lotes/proximo");
-
-            if (!res.ok) {
-                estado.textContent = "No se pudo consultar el próximo vencimiento.";
-                return;
-            }
-
-            const lote = res.datos && res.datos.lote;
-
-            if (!lote) {
-                estado.classList.add("estado-vacio");
-                estado.textContent = "No hay lotes activos con unidades disponibles.";
-
-                if (avisar) {
-                    mostrarEstado("Consulta de vencimientos actualizada.", "info");
-                }
-
-                return;
-            }
-
-            const valores = {
-                "proximo-id": lote.id_lote,
-                "proximo-medicamento": lote.id_medicamento,
-                "proximo-sede": lote.sede,
-                "proximo-fecha": lote.vencimiento,
-                "proximo-cantidad": lote.cantidad
-            };
-
-            for (const [id, valor] of Object.entries(valores)) {
-                const campo = document.getElementById(id);
-
-                if (campo) {
-                    campo.textContent = String(valor);
-                }
-            }
-
-            detalle.hidden = false;
-
-            estado.classList.add("estado-ok");
-            estado.textContent = "Próximo lote elegible: " + lote.id_lote + ".";
-
-            if (avisar) {
-                mostrarEstado("Próximo vencimiento actualizado.", "exito");
-            }
-
-        } finally {
-            boton.disabled = false;
-        }
-    }
-
-    boton.addEventListener("click", () => consultar());
-
-    document.addEventListener("lote:actualizado", () => consultar(false));
-
-    void consultar();
-}
-
-
-// GESTIÓN DE MOVIMIENTOS, STOCK Y ALERTAS (Garrido / Fernandito)
-
-function initMovimientosStockAlertas() {
-    const formMov = document.getElementById("form-movimiento");
-    const formStock = document.getElementById("form-stock");
-    const formAlertas = document.getElementById("form-alertas");
-
-    const salidaMov = document.getElementById("resultado-movimiento");
-    const salidaStock = document.getElementById("resultado-stock");
-    const salidaAlertas = document.getElementById("resultado-alertas");
-
-    let ultimoStock = null;
-    let ultimoUmbral = null;
-
-
-    // Consulta de stock por medicamento y sede.
-
-    async function consultarStock(medicamento, sede, avisar = true) {
-        const res = await apiFetch(
-            `/api/stock?medicamento=${encodeURIComponent(medicamento)}&sede=${encodeURIComponent(sede)}`
-        );
-
-        if (res.ok) {
-            ultimoStock = { medicamento, sede };
-
-            if (avisar) {
-                mostrarEstado(`Stock consultado para ${medicamento} en sede ${sede}.`, "exito");
-            }
-
-            salidaStock.textContent = `${medicamento} | Sede ${sede}: ${res.datos.stock} unidades disponibles.`;
-
-        } else {
-            ultimoStock = null;
-            salidaStock.textContent = "No se pudo consultar el stock.";
-        }
-    }
-
-
-    // Consulta de alertas según el umbral.
-
-    async function consultarAlertas(umbral, avisar = true) {
-        const res = await apiFetch(
-            `/api/alertas?umbral=${encodeURIComponent(umbral)}`
-        );
-
-        if (!res.ok) {
-            ultimoUmbral = null;
-            salidaAlertas.textContent = "No se pudieron consultar las alertas.";
-            return;
-        }
-
-        ultimoUmbral = umbral;
-
-        const alertas = res.datos.alertas || [];
-
-        if (avisar) {
-            mostrarEstado(`Se encontraron ${alertas.length} alertas con umbral <= ${umbral}.`, "exito");
-        }
-
-        salidaAlertas.replaceChildren();
-
-        if (alertas.length === 0) {
-            salidaAlertas.textContent = "No hay alertas de stock bajo.";
-
-        } else {
-            const lista = document.createElement("ul");
-
-            for (const a of alertas) {
-                const item = document.createElement("li");
-
-                item.textContent = `${a.medicamento} | Sede ${a.sede} | Saldo: ${a.stock}`;
-
-                lista.appendChild(item);
-            }
-
-            salidaAlertas.appendChild(lista);
-        }
-    }
-
-
-    // Registro de entradas y salidas.
-
-    if (formMov) {
-        formMov.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const payload = {
-                id_op: document.getElementById("input-mov-op").value.trim(),
-                id_lote: document.getElementById("input-mov-lote").value.trim(),
-                delta: Number(document.getElementById("input-mov-delta").value)
-            };
-
-            if (!Number.isSafeInteger(payload.delta) || payload.delta === 0) {
-                mostrarEstado("La cantidad debe ser un entero distinto de cero.", "error");
-                return;
-            }
-
-            const boton = formMov.querySelector('button[type="submit"]');
-
-            boton.disabled = true;
-
-            try {
-                const res = await apiFetch("/api/movimientos", "POST", payload);
-
-                if (res.ok) {
-                    const mov = res.datos.movimiento;
-
-                    mostrarEstado(`Movimiento ${payload.id_op} registrado con éxito.`, "exito");
-
-                    salidaMov.textContent = `Operación: ${mov.id_op} | Lote: ${mov.id_lote} | Saldo anterior: ${mov.saldo_anterior} → Nuevo saldo: ${mov.saldo_posterior}`;
-
-                    formMov.reset();
-
-                    document.dispatchEvent(new Event("lote:actualizado"));
-                }
-
-            } finally {
-                boton.disabled = false;
-            }
-        });
-    }
-
-    if (formStock) {
-        formStock.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const medicamento = document.getElementById("input-stock-med").value.trim();
-            const sede = document.getElementById("input-stock-sede").value.trim();
-
-            await consultarStock(medicamento, sede);
-        });
-    }
-
-    if (formAlertas) {
-        formAlertas.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const umbral = document.getElementById("input-alerta-umbral").value.trim();
-
-            await consultarAlertas(umbral);
-        });
-    }
-
-
-    // Actualización automática de las consultas.
-
-    document.addEventListener("lote:actualizado", async () => {
-        if (ultimoStock) {
-            await consultarStock(
-                ultimoStock.medicamento,
-                ultimoStock.sede,
-                false
-            );
-        }
-
-        if (ultimoUmbral !== null) {
-            await consultarAlertas(ultimoUmbral, false);
-        }
-    });
-}
-
-
-// ADMINISTRACIÓN DE SEDES Y LOTES
-
-function initAdministracion() {
-    const formSede = document.getElementById("form-sede-alta");
-    const formConexion = document.getElementById("form-red-conectar");
-    const formEstado = document.getElementById("form-lote-estado");
-
-    const salidaSede = document.getElementById("resultado-sede");
-    const salidaConexion = document.getElementById("resultado-conexion");
-    const salidaEstado = document.getElementById("resultado-estado-lote");
-
-
-    // Registrar una nueva farmacia.
-
-    if (formSede) {
-        formSede.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const id = document.getElementById("input-sede-id").value.trim();
-
-            if (!id) {
-                mostrarEstado("Ingresa el ID de la sede.", "error");
-                return;
-            }
-
-            const boton = formSede.querySelector('button[type="submit"]');
-
-            boton.disabled = true;
-
-            try {
-                const res = await apiFetch("/api/sedes", "POST", {
-                    id
-                });
-
-                if (res.ok) {
-                    mostrarEstado(`Sede ${res.datos.id} registrada.`, "exito");
-
-                    salidaSede.textContent = `La sede ${res.datos.id} fue incorporada a la red.`;
-
-                    formSede.reset();
-
-                    document.dispatchEvent(new Event("red:actualizada"));
-
-                } else {
-                    salidaSede.textContent = "No se pudo registrar la sede.";
-                }
-
-            } finally {
-                boton.disabled = false;
-            }
-        });
-    }
-
-
-    // Conectar o recuperar un enlace entre farmacias.
-
-    if (formConexion) {
-        formConexion.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const origen = document.getElementById("input-red-con-a").value.trim();
-            const destino = document.getElementById("input-red-con-b").value.trim();
-
-            if (!origen || !destino) {
-                mostrarEstado("Ingresa las dos sedes.", "error");
-                return;
-            }
-
-            if (origen === destino) {
-                mostrarEstado("No se puede conectar una sede consigo misma.", "error");
-                return;
-            }
-
-            const boton = formConexion.querySelector('button[type="submit"]');
-
-            boton.disabled = true;
-
-            try {
-                const res = await apiFetch("/api/red/conectar", "POST", {
-                    origen,
-                    destino
-                });
-
-                if (res.ok && res.datos.conectado === true) {
-                    mostrarEstado(`Enlace ${origen} ↔ ${destino} habilitado.`, "exito");
-
-                    salidaConexion.textContent = `Las sedes ${origen} y ${destino} están conectadas.`;
-
-                    formConexion.reset();
-
-                    document.dispatchEvent(new Event("red:actualizada"));
-
-                } else {
-                    salidaConexion.textContent = "No se pudo establecer la conexión.";
-                }
-
-            } finally {
-                boton.disabled = false;
-            }
-        });
-    }
-
-
-    // Activar o desactivar un lote.
-
-    if (formEstado) {
-        formEstado.addEventListener("submit", async (e) => {
-            e.preventDefault();
-
-            const id_lote = document.getElementById("input-estado-lote").value.trim();
-            const accion = e.submitter?.value;
-
-            if (!id_lote) {
-                mostrarEstado("Ingresa el ID del lote.", "error");
-                return;
-            }
-
-            if (accion !== "activar" && accion !== "desactivar") {
-                mostrarEstado("Selecciona Activar o Desactivar.", "error");
-                return;
-            }
-
-            const activo = accion === "activar";
-
-            const botones = formEstado.querySelectorAll('button[type="submit"]');
-
-            botones.forEach(boton => boton.disabled = true);
-
-            try {
-                const res = await apiFetch(
-                    `/api/lotes/${encodeURIComponent(id_lote)}/estado`,
-                    "PATCH",
-                    { activo }
-                );
-
-                if (res.ok) {
-                    const estado = res.datos.activo ? "Activo" : "Inactivo";
-
-                    mostrarEstado(`Estado del lote ${id_lote} actualizado.`, "exito");
-
-                    salidaEstado.textContent = `Lote ${id_lote} | Estado actual: ${estado}`;
-
-                    document.dispatchEvent(new Event("lote:actualizado"));
-
-                } else {
-                    salidaEstado.textContent = "No se pudo cambiar el estado del lote.";
-                }
-
-            } finally {
-                botones.forEach(boton => boton.disabled = false);
-            }
-        });
-    }
-}
-
-
-// Inicialización de las funciones de la página.
-
-document.addEventListener("DOMContentLoaded", () => {
-    initLotes();
-    initCatalogoM1();
-    initSolicitudes();
-    initRedSedes();
-    initVencimientos();
-    initMovimientosStockAlertas();
-    initAdministracion();
+action("addMed",()=>change("medicamentos",{id_medicamento:value("mid"),denominacion:value("mden")},"Medicamento registrado."));
+action("findMed",async()=>{
+    byId("medRes").textContent="";
+    const m=await api("medicamentos/"+encodeURIComponent(value("bid")));
+    byId("medRes").textContent=m.id_medicamento+" · "+m.denominacion;
 });
+const hoy = new Date();
+byId("lven").min = [hoy.getFullYear(), String(hoy.getMonth()+1).padStart(2,"0"), String(hoy.getDate()).padStart(2,"0")].join("-");
+action("buscarLoteBtn",async()=>{
+    const result = byId("loteEncontrado");
+    result.textContent = "";
+    const id = value("buscarLote");
+    const {lote} = await api("lotes/buscar/"+encodeURIComponent(id));
+    result.textContent = lote.id_lote+" · "+lote.id_medicamento+" · Sede "+lote.sede+
+        " · Vence "+lote.vencimiento+" · "+lote.cantidad+" u. · "+(lote.activo?"Activo":"Inactivo");
+});
+action("addLote",()=>change("lotes",{id_lote:value("lid"),id_medicamento:value("lmed"),sede:value("lsed"),vencimiento:value("lven"),cantidad:number("lcan")},"Lote registrado."));
+action("nextBtn",async()=>next("r1",(await api("lotes/proximo")).lote));
+for (const [id,activo] of [["actB",true],["desB",false]]) action(id,()=>change("lotes/"+encodeURIComponent(value("eid"))+"/estado",{activo},activo?"Lote activado.":"Lote desactivado.","PATCH"));
+action("movB",()=>change("movimientos",{id_op:value("oid"),id_lote:value("olo"),delta:number("oca")},r=>"Movimiento registrado. Saldo: "+r.movimiento.saldo_anterior+" → "+r.movimiento.saldo_posterior));
+action("stB",async()=>{
+    byId("stRes").textContent="";
+    const r=await api("stock?"+new URLSearchParams({medicamento:value("smed"),sede:value("ssed")}));
+    byId("stRes").textContent=r.stock+" unidades";
+});
+action("alB",async()=>{
+    byId("alRes").replaceChildren();
+    const r=await api("alertas?umbral="+number("umb"));
+    chips("alRes",r.alertas.map(a=>a.medicamento+" · "+a.sede+" · "+a.stock+" u."),"Sin alertas");
+});
+action("csvB",()=>window.location.assign("/exportar"));
+action("encB",()=>change("solicitudes",{id:value("sid"),sede:value("ssd"),medicamento:value("smd"),cantidad:number("sca")},"Solicitud encolada."));
+action("atB",()=>change("solicitudes/atender",null,r=>r.solicitud?"Solicitud atendida: "+r.solicitud.id:"Sin solicitudes pendientes."));
+action("altaSede",()=>change("sedes",{id:value("nsd")},"Sede registrada."));
+action("conectar",()=>change("red/conectar",{origen:value("co"),destino:value("cd")},"Sedes conectadas."));
+action("bloquear",()=>change("red/bloquear",{origen:value("ba"),destino:value("bb")},r=>r.bloqueado?"Enlace bloqueado.":"El enlace ya estaba ausente."));
+for (const tipo of ["bfs","dfs"]) action(tipo,async()=>{
+    for (const id of ["bfs","dfs"]) {
+        byId(id).setAttribute("aria-pressed",String(id===tipo));
+        byId(id).className = id===tipo ? "btn k" : "btn o";
+    }
+    byId("recRes").replaceChildren();
+    chips("recRes",(await api("red/"+tipo+"/"+encodeURIComponent(value("ro")))).recorrido,"Sin recorrido");
+});
+action("isoB",async()=>chips("isoRes",(await api("red/aisladas")).aisladas,"Sin sedes aisladas"));
+refresh().catch(error=>notify("Error al cargar el inventario: "+error.message));

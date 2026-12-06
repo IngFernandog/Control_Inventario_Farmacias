@@ -55,6 +55,14 @@ def registrar_rutas(app: Flask, gestor: GestorInventario) -> None:
     def inicio():
         return render_template("index.html")
 
+    @web.get("/api/panel")
+    def panel():
+        estado = gestor.estado_panel()
+        estado["lotes"] = [_lote_json(lote) for lote in estado["lotes"]]
+        if estado["proximo"] is not None:
+            estado["proximo"] = _lote_json(estado["proximo"])
+        return estado
+
     @web.get("/exportar")
     def exportar_resultados():
         """Exporta los lotes actuales del inventario en formato CSV descargable."""
@@ -108,6 +116,10 @@ def registrar_rutas(app: Flask, gestor: GestorInventario) -> None:
         lote = Lote(d["id_lote"], d["id_medicamento"], d["sede"], fecha, d["cantidad"])
         gestor.registrar_lote(lote)
         return {"lote": _lote_json(lote)}, 201
+
+    @web.get("/api/lotes/buscar/<path:id_lote>")
+    def consultar_lote(id_lote):
+        return {"lote": _lote_json(gestor.buscar_lote(id_lote))}
 
     @web.get("/api/lotes/proximo")
     def proximo_lote():

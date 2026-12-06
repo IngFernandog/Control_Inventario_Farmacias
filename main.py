@@ -43,7 +43,7 @@ def crear_app() -> Flask:
             gestor.importar_datos(datos_iniciales)
             print("[INFO] Datos iniciales cargados automáticamente con éxito.")
         except Exception as ex:
-            print(f"[AVISO] Los datos ya estaban cargados o la carpeta no requirió importación: {ex}")
+            print(f"[AVISO] Falló la carga inicial desde datos/: {ex}")
 
         print("[INFO] Gestor de inventario inicializado correctamente con MySQL.")
     except Exception as e:

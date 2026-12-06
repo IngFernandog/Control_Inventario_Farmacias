@@ -42,11 +42,11 @@ class HeapVencimientos:
         """Reincorpora el lote repuesto si una consulta ya lo había descartado."""
         self.agregar(lote, secuencia)
 
-    def proximo(self) -> Lote | None:
+    def proximo(self, desde: date | None = None) -> Lote | None:
         """Consulta sin consumir. Solo retira raíces agotadas o inactivas."""
         while self._datos:
             lote = self._datos[0].lote
-            if lote.activo and lote.cantidad > 0:
+            if lote.activo and lote.cantidad > 0 and (desde is None or lote.vencimiento >= desde):
                 return lote
             self._quitar_raiz()
         return None

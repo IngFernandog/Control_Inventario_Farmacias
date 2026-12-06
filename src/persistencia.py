@@ -4,6 +4,7 @@ El gestor publica los cambios en memoria después de confirmar cada escritura.
 No se comparten conexiones entre peticiones y no se construyen índices aquí.
 """
 import os
+from uuid import uuid4
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, TypedDict
@@ -206,14 +207,29 @@ class PersistenciaMySQL:
 
     def consultar_stock(self, id_medicamento: str, sede: str) -> int:
         filas = self._consultar('SELECT COALESCE(SUM(cantidad),0) AS total FROM lotes '
-                                'WHERE id_medicamento=%s AND sede=%s AND activo=TRUE',
+                                'WHERE id_medicamento=%s AND sede=%s AND activo=TRUE AND vencimiento>=CURRENT_DATE',
                                 (_texto(id_medicamento, 'id_medicamento'), _texto(sede, 'sede')))
         return int(filas[0]['total'])
+
+    @staticmethod
+    def _lotes_despachables(cursor, sede, medicamento):
+        cursor.execute(
+            "SELECT id_lote,cantidad FROM lotes WHERE sede=%s AND id_medicamento=%s "
+            "AND activo=TRUE AND cantidad>0 AND vencimiento>=CURRENT_DATE "
+            "ORDER BY vencimiento,secuencia_alta FOR UPDATE", (sede, medicamento))
+        return cursor.fetchall()
 
     def guardar_solicitud(self, solicitud: Solicitud) -> None:
         if not isinstance(solicitud, Solicitud):
             raise TypeError('Se esperaba una Solicitud')
         with self._sesion(escritura=True) as cursor:
+            lotes = self._lotes_despachables(cursor, solicitud.sede, solicitud.medicamento)
+            cursor.execute("SELECT cantidad FROM solicitudes WHERE sede=%s AND medicamento=%s "
+                           "AND atendida=FALSE FOR UPDATE", (solicitud.sede, solicitud.medicamento))
+            comprometido = sum(fila["cantidad"] for fila in cursor.fetchall())
+            libre = max(0, sum(l["cantidad"] for l in lotes) - comprometido)
+            if solicitud.cantidad > libre:
+                raise ValueError(f"Stock disponible para nuevas solicitudes: {libre} unidades.")
             cursor.execute('INSERT INTO solicitudes '
                            '(id,sede,medicamento,cantidad,orden,atendida) '
                            'VALUES (%s,%s,%s,%s,%s,FALSE)',
@@ -225,13 +241,35 @@ class PersistenciaMySQL:
         return [_solicitud(f) for f in self._consultar(
             'SELECT * FROM solicitudes' + filtro + ' ORDER BY orden,id')]
 
-    def atender_solicitud(self, id_solicitud: str) -> None:
+    def atender_solicitud(self, id_solicitud: str) -> list[Movimiento]:
         with self._sesion(escritura=True) as cursor:
-            cursor.execute('UPDATE solicitudes SET atendida=TRUE '
-                           'WHERE id=%s AND atendida=FALSE',
-                           (_texto(id_solicitud, 'id_solicitud'),))
-            if cursor.rowcount == 0:
-                raise ValueError('Solicitud inexistente o ya atendida')
+            cursor.execute("SELECT id,sede,medicamento,cantidad FROM solicitudes "
+                           "WHERE atendida=FALSE ORDER BY orden LIMIT 1 FOR UPDATE")
+            pedido = cursor.fetchone()
+            if not pedido or pedido["id"] != id_solicitud:
+                raise ValueError("La solicitud ya no está al frente de la cola.")
+            lotes = self._lotes_despachables(cursor, pedido["sede"], pedido["medicamento"])
+            restante = pedido["cantidad"]
+            if sum(l["cantidad"] for l in lotes) < restante:
+                raise ValueError(f"Stock insuficiente para {id_solicitud}. Repón stock en "
+                                 f"{pedido['sede']} para {pedido['medicamento']}. Sigue pendiente.")
+            movimientos = []
+            for lote in lotes:
+                salida = min(restante, lote["cantidad"])
+                saldo = lote["cantidad"] - salida
+                mov = Movimiento("FIFO-" + uuid4().hex, lote["id_lote"], -salida,
+                                 lote["cantidad"], saldo)
+                cursor.execute("UPDATE lotes SET cantidad=%s WHERE id_lote=%s", (saldo, mov.id_lote))
+                cursor.execute("INSERT INTO movimientos "
+                               "(id_op,id_lote,delta,saldo_anterior,saldo_posterior) "
+                               "VALUES (%s,%s,%s,%s,%s)",
+                               (mov.id_op,mov.id_lote,mov.delta,mov.saldo_anterior,saldo))
+                movimientos.append(mov)
+                restante -= salida
+                if restante == 0:
+                    break
+            cursor.execute("UPDATE solicitudes SET atendida=TRUE WHERE id=%s", (id_solicitud,))
+        return movimientos
 
     @staticmethod
     def _enlace(origen: str, destino: str) -> tuple[str, str]:
@@ -311,9 +349,23 @@ class PersistenciaMySQL:
                                ("id_lote", "id_medicamento", "sede", "vencimiento", "cantidad"),
                                ("id_lote",), ((lote.id_lote, lote.id_medicamento, lote.sede,
                                               lote.vencimiento, lote.cantidad) for lote in datos.lotes))
-            insertar_faltantes(cursor, "solicitudes", ("id", "sede", "medicamento", "cantidad", "orden"),
-                               ("id",), ((s.id, s.sede, s.medicamento, s.cantidad, s.orden)
-                                         for s in datos.solicitudes))
+            # Conservar la cola existente y anexar las solicitudes nuevas en orden FIFO.
+            cursor.execute("SELECT orden FROM solicitudes ORDER BY orden DESC LIMIT 1 FOR UPDATE")
+            ultima = cursor.fetchone()
+            ultimo_orden = ultima["orden"] if ultima else -1
+            cantidades["solicitudes"] = 0
+            for solicitud in sorted(datos.solicitudes, key=lambda s: s.orden):
+                cursor.execute("SELECT 1 FROM solicitudes WHERE id=%s FOR UPDATE", (solicitud.id,))
+                if cursor.fetchone() is not None:
+                    continue
+                ultimo_orden = max(ultimo_orden + 1, solicitud.orden)
+                cursor.execute(
+                    "INSERT INTO solicitudes (id, sede, medicamento, cantidad, orden) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (solicitud.id, solicitud.sede, solicitud.medicamento,
+                     solicitud.cantidad, ultimo_orden),
+                )
+                cantidades["solicitudes"] += 1
             insertar_faltantes(cursor, "conexiones", ("origen", "destino"),
                                ("origen", "destino"), datos.conexiones)
         return cantidades
