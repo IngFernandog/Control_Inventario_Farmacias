@@ -328,7 +328,7 @@ Solicitud(id, sede, medicamento, cantidad, orden)
 - La secuencia original de alta se conserva para el desempate del Heap.
 - Hash, AVL y Heap utilizan referencias al mismo objeto Lote cuando este se encuentra indexado.
 
-La atención de una solicitud FIFO no descuenta automáticamente medicamentos del inventario. Las salidas se registran mediante movimientos explícitos.
+La atención FIFO descuenta de los lotes activos y vigentes de la sede por orden de vencimiento y registra un movimiento por lote en la misma transacción.
 
 ## 9. Estructuras de datos implementadas
 
@@ -1092,7 +1092,7 @@ La distribución original de responsabilidades se conserva como referencia del t
 - El sistema no contiene información clínica de pacientes.
 - El grafo representa conexiones sin pesos.
 - No se calculan distancias geográficas ni costos de transporte.
-- Atender solicitudes no descuenta automáticamente el stock.
+- La disponibilidad para nuevas solicitudes excluye las unidades ya comprometidas en pedidos pendientes.
 - La prioridad del Heap depende del vencimiento y la secuencia de alta.
 - La elegibilidad de los lotes depende del estado activo y la cantidad disponible.
 - El sistema no desactiva automáticamente los lotes vencidos según la fecha actual.

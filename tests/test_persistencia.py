@@ -198,7 +198,26 @@ class TestPersistenciaMySQL(unittest.TestCase):
         self.assertEqual(otra.buscar_lote('L1').cantidad, 5)
         self.assertEqual(otra.listar_movimientos(), [])
 
+    def test_solicitudes_reserva_y_despacho_en_dos_lotes(self):
+        from datetime import timedelta
+        fecha = date.today() + timedelta(days=20)
+        self.repo.guardar_lote(Lote("primero", "M1", "A", fecha, 2))
+        self.repo.guardar_lote(Lote("segundo", "M1", "A", fecha + timedelta(days=1), 4))
+        with self.assertRaises(ValueError):
+            self.repo.guardar_solicitud(Solicitud("excesiva", "A", "M1", 100, 1))
+        self.repo.guardar_solicitud(Solicitud("pedido", "A", "M1", 4, 1))
+        with self.assertRaises(ValueError):
+            self.repo.guardar_solicitud(Solicitud("otra", "A", "M1", 3, 2))
+        movimientos = self.repo.atender_solicitud("pedido")
+        self.assertEqual([(m.id_lote, m.delta) for m in movimientos],
+                         [("primero", -2), ("segundo", -2)])
+        self.assertEqual(self.repo.consultar_stock("M1", "A"), 2)
+        with self.assertRaises(ValueError):
+            self.repo.atender_solicitud("pedido")
+        self.assertEqual(len(self.repo.listar_movimientos()), 2)
+
     def test_cp16_recupera_fifo_bloqueo_aislados_y_siguiente_orden(self):
+        self.repo.guardar_lote(self.lote("FIFO-STOCK"))
         self.repo.guardar_solicitud(Solicitud('S1', 'A', 'M1', 1, 1))
         self.repo.guardar_solicitud(Solicitud('S2', 'A', 'M1', 1, 2))
         self.repo.atender_solicitud('S1')

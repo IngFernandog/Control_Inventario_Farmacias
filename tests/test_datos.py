@@ -68,8 +68,13 @@ class TestDatos(unittest.TestCase):
         # Aísla las operaciones SQL de la conexión real; conserva claves entre cargas.
         repo = PersistenciaMySQL()
         cursor = Mock()
-        registros = {}
-        def ejecutar(sql, valores):
+        registros = {("solicitudes", ("previa",)): ("previa", "A", "M1", 1, 1)}
+        def ejecutar(sql, valores=()):
+            if sql.startswith("SELECT orden FROM solicitudes"):
+                orden = max(v[-1] for (tabla, _), v in registros.items()
+                            if tabla == "solicitudes" and isinstance(v, tuple))
+                cursor.fetchone.return_value = {"orden": orden}
+                return
             tabla = sql.split()[3] if sql.startswith("SELECT") else sql.split()[2]
             n = 2 if tabla == "conexiones" else 1
             clave = (tabla, valores[:n])
@@ -86,6 +91,7 @@ class TestDatos(unittest.TestCase):
         datos = leer_datos(self.carpeta)
         self.assertEqual(repo.importar_datos(datos), {"medicamentos": 4, "sedes": 4, "lotes": 12,
                                                       "solicitudes": 4, "conexiones": 2})
+        self.assertEqual([registros[("solicitudes", (s.id,))][-1] for s in datos.solicitudes], [2, 3, 4, 5])
         cambios = {("lotes", ("L1",)): "agotado", ("solicitudes", ("S1",)): "atendida",
                    ("conexiones", ("A", "B")): "bloqueada"}
         registros.update(cambios)

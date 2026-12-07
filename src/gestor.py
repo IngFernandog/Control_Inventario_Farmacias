@@ -1,5 +1,6 @@
 """Reglas del inventario. Compartir un único gestor entre las rutas Flask."""
 
+from datetime import date
 from contextlib import contextmanager
 from threading import RLock
 
@@ -87,6 +88,10 @@ class GestorInventario:
 
     def registrar_lote(self, lote: Lote) -> None:
         with self._operacion("registrar lote"):
+            if lote.cantidad < 1:
+                raise ValueError("El lote nuevo debe tener al menos una unidad.")
+            if lote.vencimiento < date.today():
+                raise ValueError("El lote ya venció.")
             self._validar_referencias(lote.id_medicamento, lote.sede)
             if self._lotes.buscar(lote.id_lote) is not None:
                 raise RegistroDuplicadoError(lote.id_lote)
@@ -96,13 +101,31 @@ class GestorInventario:
             self._heap.agregar(lote, secuencia)
             self._secuencias[lote.id_lote] = secuencia
 
+    def estado_panel(self) -> dict:
+        """Lee el panel bajo el mismo bloqueo que usan las escrituras."""
+        with self._lock:
+            return {
+                "medicamentos": self._repo.listar_medicamentos(),
+                "solicitudes": self._repo.listar_solicitudes(),
+                "enlaces": self._repo.listar_conexiones(incluir_bloqueadas=True),
+                "sedes": self._red.sedes(),
+                "aisladas": self._red.aisladas(),
+                "lotes": self._arbol.en_orden(),
+                "proximo": self._heap.proximo(date.today()),
+                "alertas": len(self.alertas(5)),
+            }
+
     def listar_lotes(self) -> list[Lote]:
         with self._lock:
             return self._arbol.en_orden()
 
     def proximo(self) -> Lote | None:
         with self._lock:
-            return self._heap.proximo()
+            return self._heap.proximo(date.today())
+
+    def buscar_lote(self, id_lote: str) -> Lote:
+        with self._lock:
+            return self._obtener_lote(id_lote)
 
     def _obtener_lote(self, id_lote: str) -> Lote:
         lote = self._lotes.buscar(id_lote)
@@ -132,7 +155,7 @@ class GestorInventario:
             sede = _texto(sede, "sede")
             self._validar_referencias(medicamento, sede)
             return sum(lote.cantidad for lote in self._arbol.en_orden()
-                       if lote.activo and lote.id_medicamento == medicamento and lote.sede == sede)
+                       if lote.activo and lote.vencimiento >= date.today() and lote.id_medicamento == medicamento and lote.sede == sede)
 
     def alertas(self, umbral: int) -> list[tuple[str, str, int]]:
         """Devuelve (medicamento, sede, saldo) para pares con lotes registrados."""
@@ -141,7 +164,7 @@ class GestorInventario:
             totales = {}
             for lote in self._arbol.en_orden():
                 par = (lote.id_medicamento, lote.sede)
-                totales[par] = totales.get(par, 0) + (lote.cantidad if lote.activo else 0)
+                totales[par] = totales.get(par, 0) + (lote.cantidad if lote.activo and lote.vencimiento >= date.today() else 0)
             return [(med, sede, saldo) for (med, sede), saldo in sorted(totales.items())
                     if saldo <= umbral]
 
@@ -168,7 +191,10 @@ class GestorInventario:
         with self._operacion("atender solicitud"):
             primera = self._cola.frente()
             if primera is not None:
-                self._repo.atender_solicitud(primera.id)
+                movimientos = self._repo.atender_solicitud(primera.id)
+                for movimiento in movimientos:
+                    lote = self._obtener_lote(movimiento.id_lote)
+                    lote.cantidad = movimiento.saldo_posterior
                 self._cola.desencolar()
             return primera
 
